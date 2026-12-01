@@ -201,8 +201,7 @@ export default function ProductDetail() {
       ? (`${product.name} wholesale from Jaipur, India. ${product.moq || "50 units"} MOQ. Anti-tarnish gold plating. Ideal for boutiques and distributors. Shipping worldwide.`).substring(0, 155)
       : `Handcrafted wholesale imitation jewellery design #${id} from Jaipur, India. Anti-tarnish gold plating, export quality, MOQ 50 units. Worldwide express shipping.`,
     canonical: `https://www.gemoraglobal.co/products/item/${id}`,
-    robots: (isSuccess && !product) ? "noindex, follow" : "index, follow",
-    googlebot: (isSuccess && !product) ? "noindex, follow" : undefined,
+    robots: "index, follow",
     ogImage: product?.imageUrls?.[0],
     product: product as any,
     faqItems,

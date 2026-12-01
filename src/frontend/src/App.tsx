@@ -256,8 +256,10 @@ export default function App() {
           element={<ReturnRefundPolicy />}
         />
         <Route path="/return-policy" element={<ReturnRefundPolicy />} />
+        <Route path="/shipping-policy" element={<ReturnRefundPolicy />} />
         <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
         <Route path="/terms-conditions" element={<TermsAndConditions />} />
+        <Route path="/terms" element={<TermsAndConditions />} />
         <Route path="/404" element={<NotFound />} />
 
         {/* Collection pages */}
@@ -541,6 +543,10 @@ export default function App() {
         />
 
         {/* SEO landing pages */}
+        <Route
+          path="/wholesale-imitation-jewellery-manufacturer-exporter"
+          element={<WholesaleImitationJewelleryManufacturerExporter />}
+        />
         <Route
           path="/wholesale-imitation-jewellery-manufacturer-exporter-india"
           element={<WholesaleImitationJewelleryManufacturerExporter />}

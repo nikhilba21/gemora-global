@@ -271,6 +271,11 @@
       "source": "/artificial-jewellery-wholesaler-india",
       "destination": "/wholesale-imitation-jewellery-manufacturer-exporter-india",
       "permanent": true
+    },
+    {
+      "source": "/wholesale-imitation-jewellery-manufacturer-exporter",
+      "destination": "/wholesale-imitation-jewellery-manufacturer-exporter-india",
+      "permanent": true
     }
   ],
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
