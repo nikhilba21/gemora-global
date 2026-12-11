@@ -61,46 +61,95 @@ router.post('/whatsapp', async (req, res) => {
     const rawItems = Array.isArray(req.body) 
       ? req.body 
       : (Array.isArray(req.body.leads) ? req.body.leads : [req.body]);
-    
-    let addedCount = 0;
+
+    // 1. Load existing WhatsApp leads once in a single query for fast O(1) lookup
+    const existingRows = await query(
+      `SELECT id, whatsapp, requirement FROM inquiries WHERE whatsapp IS NOT NULL AND whatsapp != '' ORDER BY id DESC`
+    );
+    const existingByDigits = new Map();
+    const existingByLast10 = new Map();
+    for (const row of existingRows.rows) {
+      const d = (row.whatsapp || '').replace(/\D/g, '');
+      if (!d) continue;
+      if (!existingByDigits.has(d)) existingByDigits.set(d, row);
+      if (d.length >= 10) {
+        const l10 = d.slice(-10);
+        if (!existingByLast10.has(l10)) existingByLast10.set(l10, row);
+      }
+    }
+
+    const toInsert = [];
+    const toUpdate = [];
+    const seenInBatch = new Set();
     let existingCount = 0;
 
     for (const item of rawItems) {
-      const rawPhone = item.whatsapp || item.phone || item.from || '';
+      const rawPhone = String(item.whatsapp || item.phone || item.from || '');
       const cleanDigits = rawPhone.replace(/[^\d+]/g, '');
-      if (!cleanDigits || cleanDigits.replace(/\D/g, '').length < 8) continue;
+      const digitsOnly = cleanDigits.replace(/\D/g, '');
+      if (!cleanDigits || digitsOnly.length < 8) continue;
 
-      const phone = cleanDigits.startsWith('+') ? cleanDigits : (cleanDigits.startsWith('00') ? '+' + cleanDigits.slice(2) : '+' + cleanDigits);
-      const country = item.country || detectCountry(phone);
-      const requirement = item.requirement || item.message || item.text || item.lastMessage || 'Incoming WhatsApp Lead';
-      const name = item.name && item.name.trim() ? item.name.trim() : `WhatsApp Buyer (${phone.slice(-4)})`;
-      const source = item.source || (requirement.toLowerCase().includes('gemora global') ? 'WhatsApp (Gemora Global Text)' : 'WhatsApp Incoming');
-
-      // Check if lead already exists by normalized phone digits (matches regardless of spaces, +91, or 0)
-      const digitsOnly = phone.replace(/\D/g, '');
+      const phone = cleanDigits.startsWith('+')
+        ? cleanDigits
+        : (cleanDigits.startsWith('00') ? '+' + cleanDigits.slice(2) : '+' + cleanDigits);
       const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
 
-      const existing = await query(
-        `SELECT id, name, requirement FROM inquiries 
-         WHERE regexp_replace(whatsapp, '\\D', '', 'g') = $1
-            OR (length(regexp_replace(whatsapp, '\\D', '', 'g')) >= 10 AND length($2) >= 10 AND RIGHT(regexp_replace(whatsapp, '\\D', '', 'g'), 10) = $2)
-         ORDER BY id DESC LIMIT 1`,
-        [digitsOnly, last10]
-      );
+      if (seenInBatch.has(last10)) continue;
+      seenInBatch.add(last10);
 
-      if (existing.rows.length > 0) {
+      const country = item.country || detectCountry(phone);
+      const requirement = item.requirement || item.message || item.text || item.lastMessage || 'Incoming WhatsApp Lead';
+      const name = item.name && String(item.name).trim()
+        ? String(item.name).trim()
+        : `WhatsApp Buyer (${phone.slice(-4)})`;
+      const source = item.source || (String(requirement).toLowerCase().includes('gemora global')
+        ? 'WhatsApp (Gemora Global Text)'
+        : 'WhatsApp Incoming');
+
+      const existing = existingByDigits.get(digitsOnly) || (digitsOnly.length >= 10 ? existingByLast10.get(last10) : null);
+
+      if (existing) {
         existingCount++;
-        // Update requirement & country if newer info provided
-        if (requirement && requirement !== 'Incoming WhatsApp Lead') {
-          await query('UPDATE inquiries SET requirement=$1, country=$2 WHERE id=$3', [requirement, country, existing.rows[0].id]);
+        if (requirement && requirement !== 'Incoming WhatsApp Lead' && requirement !== existing.requirement) {
+          toUpdate.push({ id: existing.id, requirement, country });
         }
       } else {
-        await query(
-          'INSERT INTO inquiries(name,country,whatsapp,requirement,"productId",status,source,"pipelineStage") VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-          [name, country, phone, requirement, null, 'new', source, 'New']
-        );
-        addedCount++;
+        toInsert.push({ name, country, phone, requirement, source });
       }
+    }
+
+    // 2. Batch insert all new leads in chunks of 250 using PostgreSQL unnest
+    const CHUNK_SIZE = 250;
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+      await query(
+        `INSERT INTO inquiries(name, country, whatsapp, requirement, "productId", status, source, "pipelineStage")
+         SELECT n, c, w, r, NULL::int, 'new', s, 'New'
+         FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) AS t(n, c, w, r, s)`,
+        [
+          chunk.map((x) => x.name),
+          chunk.map((x) => x.country),
+          chunk.map((x) => x.phone),
+          chunk.map((x) => x.requirement),
+          chunk.map((x) => x.source),
+        ]
+      );
+    }
+
+    // 3. Batch update existing leads that received newer requirements
+    for (let i = 0; i < toUpdate.length; i += CHUNK_SIZE) {
+      const chunk = toUpdate.slice(i, i + CHUNK_SIZE);
+      await query(
+        `UPDATE inquiries AS inv
+         SET requirement = u.req, country = u.cnt
+         FROM unnest($1::int[], $2::text[], $3::text[]) AS u(id, req, cnt)
+         WHERE inv.id = u.id`,
+        [
+          chunk.map((x) => x.id),
+          chunk.map((x) => x.requirement),
+          chunk.map((x) => x.country),
+        ]
+      );
     }
 
     // Auto-clean any previously duplicated rows by phone digits in database
@@ -115,7 +164,7 @@ router.post('/whatsapp', async (req, res) => {
       console.warn('Auto-dedupe cleanup warning:', cleanErr.message);
     }
 
-    res.json({ success: true, addedCount, existingCount, totalReceived: rawItems.length });
+    res.json({ success: true, addedCount: toInsert.length, existingCount, totalReceived: rawItems.length });
   } catch (e) {
     console.error('WhatsApp sync error:', e);
     res.status(500).json({ error: e.message });

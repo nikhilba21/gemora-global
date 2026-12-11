@@ -6,21 +6,25 @@ function getToken() {
   return sessionStorage.getItem('adminToken') || localStorage.getItem('admin_token') || '';
 }
 
-export async function apiFetch<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T = unknown>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<T> {
   const token = getToken();
+  const { timeoutMs = 7000, ...fetchOptions } = options;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> || {}),
+    ...(fetchOptions.headers as Record<string, string> || {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  // Resilient 7-second timeout so neither Googlebot nor users hang on backend cold starts
+  // Resilient default 7s timeout for public pages; bulk endpoints pass longer timeoutMs
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 7000);
-  const signal = options.signal || controller.signal;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = fetchOptions.signal || controller.signal;
 
   try {
-    const res = await fetch(`${API_BASE}${path}`, { ...options, headers, signal });
+    const res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers, signal });
     clearTimeout(timeoutId);
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -35,7 +39,7 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
 
 export const api = {
   // Auth
-  login: (u: string, p: string) => apiFetch<{ success: boolean; token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }) }),
+  login: (u: string, p: string) => apiFetch<{ success: boolean; token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }), timeoutMs: 25000 }),
   verify: () => apiFetch('/api/auth/verify'),
   changeCredentials: (cu: string, cp: string, nu: string, np: string) =>
     apiFetch('/api/auth/change-credentials', { method: 'POST', body: JSON.stringify({ currentUsername: cu, currentPassword: cp, newUsername: nu, newPassword: np }) }),
@@ -59,11 +63,11 @@ export const api = {
   createProduct: (data: Partial<Product>) => apiFetch<Product>('/api/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: number, data: Partial<Product>) => apiFetch<Product>(`/api/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteProduct: (id: number) => apiFetch(`/api/products/${id}`, { method: 'DELETE' }),
-  bulkProducts: (products: Partial<Product>[]) => apiFetch('/api/products/bulk', { method: 'POST', body: JSON.stringify({ products }) }),
+  bulkProducts: (products: Partial<Product>[]) => apiFetch('/api/products/bulk', { method: 'POST', body: JSON.stringify({ products }), timeoutMs: 45000 }),
 
   // Inquiries
   submitInquiry: (data: Record<string, unknown>) => apiFetch('/api/inquiries', { method: 'POST', body: JSON.stringify(data) }),
-  syncWhatsAppLeads: (leads: Array<Record<string, unknown>>) => apiFetch<{ success: boolean; addedCount: number; existingCount: number }>('/api/inquiries/whatsapp', { method: 'POST', body: JSON.stringify({ leads }) }),
+  syncWhatsAppLeads: (leads: Array<Record<string, unknown>>) => apiFetch<{ success: boolean; addedCount: number; existingCount: number }>('/api/inquiries/whatsapp', { method: 'POST', body: JSON.stringify({ leads }), timeoutMs: 45000 }),
   getInquiries: () => apiFetch<Inquiry[]>('/api/inquiries'),
   updateInquiryStatus: (id: number, status: string) => apiFetch(`/api/inquiries/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   updateInquiryCRM: (id: number, data: Partial<Inquiry>) => apiFetch(`/api/inquiries/${id}/crm`, { method: 'PATCH', body: JSON.stringify(data) }),

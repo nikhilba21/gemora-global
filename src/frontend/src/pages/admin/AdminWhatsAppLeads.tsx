@@ -373,14 +373,14 @@ export function getCountryFlag(country?: string): string {
   return "🌐";
 }
 
-// WhatsApp Web Deep Auto-Scroll Sync Script & Bookmarklet
+/* WhatsApp Web Deep Auto-Scroll Sync Script & Bookmarklet */
 const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
   try {
     let b = document.getElementById('gm-sync-box');
     if (!b) {
       b = document.createElement('div');
       b.id = 'gm-sync-box';
-      b.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999999;background:#1A237E;color:#fff;padding:16px 20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,0.5);font-family:sans-serif;font-size:13px;max-width:380px;border:2px solid #D4AF37;line-height:1.5;';
+      b.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999999;background:#1A237E;color:#fff;padding:16px 20px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,0.5);font-family:sans-serif;font-size:13px;max-width:390px;border:2px solid #D4AF37;line-height:1.5;';
       document.body.appendChild(b);
     }
     b.innerHTML = '<b style="color:#D4AF37;">⚡ Gemora Deep Chat Scanner</b><br/>Starting auto-scroll scanner...';
@@ -390,7 +390,6 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
     const phoneRegex = /\\+?[0-9][0-9\\s\\-().]{7,20}[0-9]/;
     let isStopped = false;
 
-    // Scan currently visible chat rows in WhatsApp Web
     function scanVisible() {
       const items = document.querySelectorAll(
         '#pane-side div[role="listitem"], #pane-side div[role="row"], #pane-side div[data-testid="cell-frame-container"], #pane-side div[tabindex="-1"], div[role="listitem"]'
@@ -428,7 +427,6 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
       stopBtn.onclick = () => { isStopped = true; };
     }
 
-    // Scroll through virtualized WhatsApp Web list
     const pane = document.getElementById('pane-side') || document.body;
     let lastScroll = -1;
     let stuckCount = 0;
@@ -459,15 +457,34 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
       return;
     }
 
-    try { navigator.clipboard.writeText(JSON.stringify(leads)); } catch(e) {}
-    const syncUrl = 'https://www.gemoraglobal.co/admin/whatsapp-leads#sync=' + encodeURIComponent(JSON.stringify(leads));
+    const jsonPayload = JSON.stringify(leads);
+    try { navigator.clipboard.writeText(jsonPayload); } catch(e) {}
+    const syncUrl = 'https://www.gemoraglobal.co/admin/whatsapp-leads#sync=' + encodeURIComponent(jsonPayload);
 
-    b.innerHTML = '<b style="color:#34D399;font-size:15px;">✅ Scan Complete!</b><br/>Captured <b style="color:#fff;font-size:15px;">' + leads.length + '</b> Unsaved Leads.<br/>Opening Gemora CRM to save...<br/><a href="' + syncUrl + '" target="_blank" style="display:inline-block;margin-top:10px;padding:7px 14px;background:#D4AF37;color:#1A237E;font-weight:bold;border-radius:6px;text-decoration:none;">👉 Click here to save ' + leads.length + ' leads in CRM</a>';
+    let opened = null;
+    try { opened = window.open(syncUrl, '_blank'); } catch(e) {}
 
-    try {
-      const w = window.open(syncUrl, '_blank');
-      if (w) setTimeout(() => { if (b) b.remove(); }, 8000);
-    } catch(e) {}
+    const statusLine = opened
+      ? 'Opening Gemora CRM to save all leads...'
+      : 'Browser blocked auto-popup — click the gold button below to save!';
+
+    b.innerHTML = '<b style="color:#34D399;font-size:15px;">✅ Scan Complete!</b><br/>Captured <b style="color:#fff;font-size:15px;">' + leads.length + '</b> Unsaved Leads.<br/><span style="color:#fde68a;font-size:12px;">' + statusLine + '</span><br/><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><a href="' + syncUrl + '" target="_blank" style="display:inline-block;padding:7px 14px;background:#D4AF37;color:#1A237E;font-weight:bold;border-radius:6px;text-decoration:none;">👉 Save ' + leads.length + ' Leads in CRM</a><button id="gm-copy-json" style="padding:7px 12px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:6px;font-weight:bold;cursor:pointer;">📋 Copy JSON</button></div>';
+
+    const copyBtn = document.getElementById('gm-copy-json');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        try {
+          navigator.clipboard.writeText(jsonPayload);
+          copyBtn.innerText = '✅ Copied!';
+        } catch(err) {
+          alert('Copy failed: ' + err.message);
+        }
+      };
+    }
+
+    if (opened) {
+      setTimeout(() => { if (b) b.remove(); }, 8000);
+    }
   } catch(err) {
     alert('Gemora Scanner Error: ' + err.message);
   }
@@ -671,11 +688,71 @@ export default function AdminWhatsAppLeads() {
     });
   }, [backendLeads, customLeads]);
 
+  const hasProcessedHashSyncRef = useRef(false);
+
+  const syncLeadsInBatches = async (
+    leads: Array<Record<string, any>>,
+    toastId?: string | number
+  ): Promise<{ addedCount: number; existingCount: number; usedFallback: boolean }> => {
+    const CHUNK_SIZE = 100;
+    let addedCount = 0;
+    let existingCount = 0;
+    let failedLeads: Array<Record<string, any>> = [];
+
+    for (let i = 0; i < leads.length; i += CHUNK_SIZE) {
+      const chunk = leads.slice(i, i + CHUNK_SIZE);
+      if (toastId && leads.length > CHUNK_SIZE) {
+        toast.loading(
+          `⚡ Syncing leads ${Math.min(i + chunk.length, leads.length)}/${leads.length} to CRM...`,
+          { id: toastId }
+        );
+      }
+      try {
+        const res = await api.syncWhatsAppLeads(chunk);
+        addedCount += res?.addedCount ?? chunk.length;
+        existingCount += res?.existingCount ?? 0;
+      } catch (err) {
+        console.warn("Backend sync chunk failed, queueing local fallback", err);
+        failedLeads = failedLeads.concat(chunk);
+      }
+    }
+
+    if (failedLeads.length > 0) {
+      const existingPhones = new Set(allLeads.map((l) => sanitizeWhatsAppNumber(l.whatsapp)));
+      const newCustom: WhatsAppLead[] = [];
+      failedLeads.forEach((l, idx) => {
+        const phone = String(l.whatsapp || l.phone || "");
+        const clean = sanitizeWhatsAppNumber(phone);
+        if (clean && !existingPhones.has(clean)) {
+          existingPhones.add(clean);
+          newCustom.push({
+            id: `sync_${Date.now()}_${idx}`,
+            name: l.name || `WhatsApp Buyer (+${clean.slice(-4)})`,
+            whatsapp: phone,
+            country: l.country || detectCountryFromPhone(phone),
+            source: l.source || "WhatsApp Direct",
+            pipelineStage: "New",
+            requirement: l.requirement || "Incoming WhatsApp Lead",
+            createdAt: new Date().toISOString(),
+            isCustom: true,
+          });
+        }
+      });
+      if (newCustom.length > 0) {
+        persistCustomLeads([...newCustom, ...customLeads]);
+        addedCount += newCustom.length;
+      }
+    }
+
+    return { addedCount, existingCount, usedFallback: failedLeads.length > 0 };
+  };
+
   // Auto-import WhatsApp leads from URL hash (#sync=...) when triggered by WhatsApp Web Script
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || hasProcessedHashSyncRef.current) return;
     const hash = window.location.hash;
     if (hash && hash.startsWith("#sync=")) {
+      hasProcessedHashSyncRef.current = true;
       try {
         const rawJson = decodeURIComponent(hash.slice(6));
         const leads = JSON.parse(rawJson);
@@ -683,47 +760,26 @@ export default function AdminWhatsAppLeads() {
           window.history.replaceState(null, "", window.location.pathname + window.location.search);
           const toastId = toast.loading(`⚡ Syncing ${leads.length} leads from WhatsApp Web...`);
 
-          api.syncWhatsAppLeads(leads)
-            .then((res: any) => {
+          syncLeadsInBatches(leads, toastId)
+            .then(({ addedCount, existingCount }) => {
               toast.dismiss(toastId);
-              const added = res?.addedCount ?? leads.length;
-              toast.success(`✅ Successfully synced ${added} WhatsApp leads to CRM!`, { duration: 6000 });
+              toast.success(
+                `✅ Synced ${leads.length} leads! (${addedCount} new added, ${existingCount} already in CRM)`,
+                { duration: 7000 }
+              );
               qc.invalidateQueries({ queryKey: ["inquiries"] });
             })
             .catch((err) => {
               toast.dismiss(toastId);
-              console.warn("Backend sync failed, storing locally", err);
-              const existingPhones = new Set(allLeads.map((l) => sanitizeWhatsAppNumber(l.whatsapp)));
-              const newCustom: WhatsAppLead[] = [];
-              leads.forEach((l: any, idx: number) => {
-                const phone = l.whatsapp || l.phone || "";
-                const clean = sanitizeWhatsAppNumber(phone);
-                if (clean && !existingPhones.has(clean)) {
-                  existingPhones.add(clean);
-                  newCustom.push({
-                    id: `sync_${Date.now()}_${idx}`,
-                    name: l.name || `WhatsApp Buyer (+${clean.slice(-4)})`,
-                    whatsapp: phone,
-                    country: l.country || detectCountryFromPhone(phone),
-                    source: l.source || "WhatsApp Direct",
-                    pipelineStage: "New",
-                    requirement: l.requirement || "Incoming WhatsApp Lead",
-                    createdAt: new Date().toISOString(),
-                    isCustom: true,
-                  });
-                }
-              });
-              if (newCustom.length > 0) {
-                persistCustomLeads([...newCustom, ...customLeads]);
-                toast.success(`✅ Saved ${newCustom.length} WhatsApp leads to CRM!`, { duration: 6000 });
-              }
+              toast.error("Sync failed: " + (err?.message || "Unknown error"));
             });
         }
       } catch (e) {
         console.error("Failed to parse #sync URL payload", e);
+        toast.error("Failed to read scanned WhatsApp leads. Try Copy JSON -> Paste in CRM.");
       }
     }
-  }, [qc, allLeads, customLeads]);
+  }, [qc]);
 
   // Filtered leads based on search, stage, source, and country
   const filteredLeads = useMemo(() => {
@@ -1523,16 +1579,16 @@ export default function AdminWhatsAppLeads() {
     toast.success(`Parsed ${parsed.length} contacts from pasted text!`);
   };
 
-  // Auto-Sync WhatsApp Pasted Chats / Unsaved numbers
+  // Auto-Sync WhatsApp Pasted Chats / Unsaved numbers (supports both JSON array and plain text lines)
   const handleAutoSyncPastedChats = async () => {
-    if (!autoSyncPasteText.trim()) {
-      toast.error("Please paste WhatsApp chat text or numbers first");
+    const rawInput = autoSyncPasteText.trim();
+    if (!rawInput) {
+      toast.error("Please paste WhatsApp chat text or JSON first");
       return;
     }
 
     setIsAutoSyncing(true);
     try {
-      const lines = autoSyncPasteText.split(/\r?\n/);
       const parsed: Array<{
         name: string;
         whatsapp: string;
@@ -1541,32 +1597,58 @@ export default function AdminWhatsAppLeads() {
         source: string;
       }> = [];
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-
-        // Search for phone numbers in the line
-        const phoneMatch = trimmed.match(/(?:\+?\d{1,4}[\s\-\.]?)?\(?\d{2,5}\)?[\s\-\.]?\d{2,5}[\s\-\.]?\d{2,6}/);
-        if (phoneMatch) {
-          const rawPhone = phoneMatch[0];
-          const cleanPhone = sanitizeWhatsAppNumber(rawPhone);
-          if (cleanPhone && cleanPhone.length >= 8) {
-            const isGemora = /gemora\s*global/i.test(trimmed);
-            const detectedCountry = detectCountryFromPhone(rawPhone);
-            
-            // Extract message requirement
-            let msgText = trimmed.replace(phoneMatch[0], "").replace(/^[,\-\:\s\[\]\d\/apAPmM\.]+/, "").trim();
-            if (!msgText) {
-              msgText = isGemora ? "Wholesale inquiry mentioning Gemora Global" : "Incoming WhatsApp Lead";
+      if (rawInput.startsWith("[") || rawInput.startsWith("{")) {
+        try {
+          const jsonData = JSON.parse(rawInput);
+          const items = Array.isArray(jsonData) ? jsonData : [jsonData];
+          for (const item of items) {
+            const rawPhone = String(item?.whatsapp || item?.phone || item?.from || "").trim();
+            const cleanPhone = sanitizeWhatsAppNumber(rawPhone);
+            if (cleanPhone && cleanPhone.length >= 8) {
+              const reqText = String(item?.requirement || item?.message || item?.text || "Incoming WhatsApp Lead").trim();
+              const isGemora = /gemora\s*global/i.test(reqText) || /gemora\s*global/i.test(String(item?.source || ""));
+              parsed.push({
+                name: String(item?.name || "").trim() || `WhatsApp Buyer (+${cleanPhone.slice(-4)})`,
+                whatsapp: rawPhone,
+                country: String(item?.country || "").trim() || detectCountryFromPhone(rawPhone),
+                requirement: reqText,
+                source: String(item?.source || "").trim() || (isGemora ? "WhatsApp (Gemora Global Text)" : "WhatsApp Unsaved Lead"),
+              });
             }
+          }
+        } catch {
+          // Fall through to plain-text line parsing if malformed JSON
+        }
+      }
 
-            parsed.push({
-              name: `WhatsApp Buyer (+${cleanPhone.slice(-4)})`,
-              whatsapp: rawPhone,
-              country: detectedCountry,
-              requirement: msgText,
-              source: isGemora ? "WhatsApp (Gemora Global Text)" : "WhatsApp Unsaved Lead",
-            });
+      if (parsed.length === 0) {
+        const lines = rawInput.split(/\r?\n/);
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+
+          // Search for phone numbers in the line
+          const phoneMatch = trimmed.match(/(?:\+?\d{1,4}[\s\-\.]?)?\(?\d{2,5}\)?[\s\-\.]?\d{2,5}[\s\-\.]?\d{2,6}/);
+          if (phoneMatch) {
+            const rawPhone = phoneMatch[0];
+            const cleanPhone = sanitizeWhatsAppNumber(rawPhone);
+            if (cleanPhone && cleanPhone.length >= 8) {
+              const isGemora = /gemora\s*global/i.test(trimmed);
+              const detectedCountry = detectCountryFromPhone(rawPhone);
+
+              let msgText = trimmed.replace(phoneMatch[0], "").replace(/^[,\-\:\s\[\]\d\/apAPmM\.]+/, "").trim();
+              if (!msgText) {
+                msgText = isGemora ? "Wholesale inquiry mentioning Gemora Global" : "Incoming WhatsApp Lead";
+              }
+
+              parsed.push({
+                name: `WhatsApp Buyer (+${cleanPhone.slice(-4)})`,
+                whatsapp: rawPhone,
+                country: detectedCountry,
+                requirement: msgText,
+                source: isGemora ? "WhatsApp (Gemora Global Text)" : "WhatsApp Unsaved Lead",
+              });
+            }
           }
         }
       }
@@ -1577,44 +1659,14 @@ export default function AdminWhatsAppLeads() {
         return;
       }
 
-      // Sync with backend API
-      try {
-        await api.syncWhatsAppLeads(parsed);
-      } catch (err) {
-        console.warn("Backend whatsapp sync fallback to local storage", err);
-      }
-
-      // Also persist locally in custom leads
-      const existingPhones = new Set(allLeads.map((l) => sanitizeWhatsAppNumber(l.whatsapp)));
-      const newLeads: WhatsAppLead[] = [];
-      let newCount = 0;
-
-      for (const p of parsed) {
-        const clean = sanitizeWhatsAppNumber(p.whatsapp);
-        if (!existingPhones.has(clean)) {
-          existingPhones.add(clean);
-          newCount++;
-          newLeads.push({
-            id: `wa_sync_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-            name: p.name,
-            whatsapp: p.whatsapp,
-            country: p.country,
-            requirement: p.requirement,
-            source: p.source,
-            pipelineStage: "New",
-            createdAt: new Date().toISOString(),
-            lastContactedAt: null,
-            isCustom: true,
-          });
-        }
-      }
-
-      if (newLeads.length > 0) {
-        persistCustomLeads([...newLeads, ...customLeads]);
-      }
+      const toastId = toast.loading(`⚡ Syncing ${parsed.length} WhatsApp leads to CRM...`);
+      const { addedCount, existingCount } = await syncLeadsInBatches(parsed, toastId);
+      toast.dismiss(toastId);
       qc.invalidateQueries({ queryKey: ["inquiries"] });
 
-      toast.success(`Successfully synced ${parsed.length} WhatsApp chats! (${newCount} new leads added)`);
+      toast.success(
+        `Successfully synced ${parsed.length} WhatsApp leads! (${addedCount} new added, ${existingCount} already in CRM)`
+      );
       setAutoSyncPasteText("");
       setIsAutoSyncModalOpen(false);
     } catch (e: any) {
