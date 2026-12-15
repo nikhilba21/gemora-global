@@ -259,7 +259,7 @@ router.post('/webhook', async (req, res) => {
 
 router.get('/', requireAdmin, async (req, res) => {
   try {
-    const r = await query('SELECT * FROM inquiries ORDER BY "createdAt" DESC');
+    const r = await query('SELECT * FROM inquiries ORDER BY "createdAt" DESC, id DESC');
     res.json(r.rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

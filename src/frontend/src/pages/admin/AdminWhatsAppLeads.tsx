@@ -61,6 +61,10 @@ import {
   Flame,
   Zap,
   RefreshCw,
+  Calendar,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 
 export type PipelineStage =
@@ -216,6 +220,37 @@ export function formatPhoneNumber(num: string): string {
     return `+971 ${clean.slice(3)}`;
   }
   return `+${clean}`;
+}
+
+// Helper: Parse numeric epoch ms or ISO timestamp safely into ISO string
+function parseCreatedAt(val: unknown): string {
+  if (val === null || val === undefined || val === "") {
+    return new Date().toISOString();
+  }
+  const num = Number(val);
+  if (!Number.isNaN(num) && num > 0) {
+    return new Date(num).toISOString();
+  }
+  const parsed = new Date(String(val));
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
+// Helper: Convert date/ISO string to local YYYY-MM-DD key
+function toLocalDateKey(isoOrDate: string): string {
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+// Helper: Format YYYY-MM into readable month label (e.g., Dec 2026)
+function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split("-");
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  if (Number.isNaN(d.getTime())) return ym;
+  return d.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 }
 
 // Helper: Normalized deduplication key (last 10 digits if >= 10, else all digits)
@@ -501,6 +536,9 @@ export default function AdminWhatsAppLeads() {
   const [selectedStage, setSelectedStage] = useState<string>("ALL");
   const [selectedSource, setSelectedSource] = useState<string>("ALL");
   const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
+  const [selectedMonth, setSelectedMonth] = useState<string>("ALL");
+  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name_asc">("newest");
 
   // Pagination states (20 leads per page by default)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -626,9 +664,7 @@ export default function AdminWhatsAppLeads() {
           pipelineStage: stage,
           requirement: inq.requirement || "",
           notes: inq.notes || "",
-          createdAt: inq.createdAt
-            ? new Date(Number(inq.createdAt)).toISOString()
-            : new Date().toISOString(),
+          createdAt: parseCreatedAt(inq.createdAt),
           lastContactedAt: inq.lastContactedAt || null,
           isCustom: false,
         };
@@ -671,6 +707,7 @@ export default function AdminWhatsAppLeads() {
           map.set(key, {
             ...existing,
             ...resolvedLead,
+            createdAt: existing.createdAt || resolvedLead.createdAt,
             notes: resolvedLead.notes || existing.notes,
             lastContactedAt: resolvedLead.lastContactedAt || existing.lastContactedAt,
             pipelineStage: resolvedLead.pipelineStage || existing.pipelineStage,
@@ -684,7 +721,8 @@ export default function AdminWhatsAppLeads() {
     return Array.from(map.values()).sort((a, b) => {
       const tA = new Date(a.createdAt).getTime() || 0;
       const tB = new Date(b.createdAt).getTime() || 0;
-      return tB - tA;
+      if (tB !== tA) return tB - tA;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
   }, [backendLeads, customLeads]);
 
@@ -781,9 +819,9 @@ export default function AdminWhatsAppLeads() {
     }
   }, [qc]);
 
-  // Filtered leads based on search, stage, source, and country
+  // Filtered & sorted leads based on search, stage, source, country, month, date, and sortBy
   const filteredLeads = useMemo(() => {
-    return allLeads.filter((lead) => {
+    const filtered = allLeads.filter((lead) => {
       // Stage filter
       if (selectedStage !== "ALL" && lead.pipelineStage !== selectedStage) {
         return false;
@@ -795,6 +833,16 @@ export default function AdminWhatsAppLeads() {
       // Country filter
       if (selectedCountry !== "ALL" && (lead.country || "India") !== selectedCountry) {
         return false;
+      }
+      // Month filter (YYYY-MM) & Exact Date filter (YYYY-MM-DD)
+      if (selectedMonth !== "ALL" || selectedDate) {
+        const localDate = toLocalDateKey(lead.createdAt);
+        if (selectedMonth !== "ALL" && !localDate.startsWith(selectedMonth)) {
+          return false;
+        }
+        if (selectedDate && localDate !== selectedDate) {
+          return false;
+        }
       }
       // Search query
       if (searchQuery.trim()) {
@@ -814,12 +862,27 @@ export default function AdminWhatsAppLeads() {
       }
       return true;
     });
-  }, [allLeads, selectedStage, selectedSource, selectedCountry, searchQuery]);
 
-  // Reset to first page when search filters change
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "name_asc") {
+        return (a.name || "").localeCompare(b.name || "");
+      }
+      const tA = new Date(a.createdAt).getTime() || 0;
+      const tB = new Date(b.createdAt).getTime() || 0;
+      if (sortBy === "oldest") {
+        if (tA !== tB) return tA - tB;
+        return (Number(a.id) || 0) - (Number(b.id) || 0);
+      }
+      // Default: newest first
+      if (tB !== tA) return tB - tA;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
+  }, [allLeads, selectedStage, selectedSource, selectedCountry, selectedMonth, selectedDate, sortBy, searchQuery]);
+
+  // Reset to first page when search/date filters or sorting change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedStage, selectedSource, selectedCountry, pageSize]);
+  }, [searchQuery, selectedStage, selectedSource, selectedCountry, selectedMonth, selectedDate, sortBy, pageSize]);
 
   // Total pages calculation (guaranteed >= 1)
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
@@ -885,6 +948,21 @@ export default function AdminWhatsAppLeads() {
       if (l.country) s.add(l.country);
     });
     return Array.from(s).sort();
+  }, [allLeads]);
+
+  // Unique months (YYYY-MM) with counts for Month filter dropdown
+  const uniqueMonths = useMemo(() => {
+    const counts = new Map<string, number>();
+    allLeads.forEach((l) => {
+      const dateKey = toLocalDateKey(l.createdAt);
+      if (dateKey.length >= 7) {
+        const ym = dateKey.slice(0, 7);
+        counts.set(ym, (counts.get(ym) || 0) + 1);
+      }
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([value, count]) => ({ value, count, label: formatMonthLabel(value) }));
   }, [allLeads]);
 
   // Update lead stage
@@ -1911,7 +1989,7 @@ export default function AdminWhatsAppLeads() {
           <div className="flex flex-wrap items-center gap-2">
             {/* Stage filter */}
             <Select value={selectedStage} onValueChange={setSelectedStage}>
-              <SelectTrigger className="h-9 w-[170px] bg-white border-slate-200 text-xs">
+              <SelectTrigger className="h-9 w-[160px] bg-white border-slate-200 text-xs">
                 <SelectValue placeholder="Filter Stage" />
               </SelectTrigger>
               <SelectContent>
@@ -1942,7 +2020,7 @@ export default function AdminWhatsAppLeads() {
 
             {/* Country filter */}
             <Select value={selectedCountry} onValueChange={setSelectedCountry}>
-              <SelectTrigger className="h-9 w-[150px] bg-white border-slate-200 text-xs">
+              <SelectTrigger className="h-9 w-[140px] bg-white border-slate-200 text-xs">
                 <SelectValue placeholder="Filter Country" />
               </SelectTrigger>
               <SelectContent>
@@ -1955,7 +2033,74 @@ export default function AdminWhatsAppLeads() {
               </SelectContent>
             </Select>
 
-            {(searchQuery || selectedStage !== "ALL" || selectedSource !== "ALL" || selectedCountry !== "ALL") && (
+            {/* Month filter */}
+            <Select
+              value={selectedMonth}
+              onValueChange={(val) => {
+                setSelectedMonth(val);
+                if (val !== "ALL" && selectedDate && !selectedDate.startsWith(val)) {
+                  setSelectedDate("");
+                }
+              }}
+            >
+              <SelectTrigger className="h-9 w-[145px] bg-white border-slate-200 text-xs">
+                <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400 flex-shrink-0" />
+                <SelectValue placeholder="All Months" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Months</SelectItem>
+                {uniqueMonths.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>
+                    {m.label} ({m.count})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Exact Date filter */}
+            <div className="relative flex items-center">
+              <Input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                title="Filter by exact saved date"
+                className="h-9 w-[140px] bg-white border-slate-200 text-xs px-2.5"
+              />
+              {selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate("")}
+                  title="Clear date filter"
+                  className="ml-1 text-xs text-slate-400 hover:text-slate-700 px-1"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Sort Order */}
+            <Select
+              value={sortBy}
+              onValueChange={(val) => setSortBy(val as "newest" | "oldest" | "name_asc")}
+            >
+              <SelectTrigger className="h-9 w-[145px] bg-white border-slate-200 text-xs">
+                <ArrowUpDown className="w-3.5 h-3.5 mr-1 text-slate-400 flex-shrink-0" />
+                <SelectValue placeholder="Sort by" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Latest First</SelectItem>
+                <SelectItem value="oldest">Oldest First</SelectItem>
+                <SelectItem value="name_asc">Name (A-Z)</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {(searchQuery ||
+              selectedStage !== "ALL" ||
+              selectedSource !== "ALL" ||
+              selectedCountry !== "ALL" ||
+              selectedMonth !== "ALL" ||
+              selectedDate !== "" ||
+              sortBy !== "newest") && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -1964,6 +2109,9 @@ export default function AdminWhatsAppLeads() {
                   setSelectedStage("ALL");
                   setSelectedSource("ALL");
                   setSelectedCountry("ALL");
+                  setSelectedMonth("ALL");
+                  setSelectedDate("");
+                  setSortBy("newest");
                 }}
                 className="text-xs h-9 text-slate-500 hover:text-slate-800"
               >
@@ -1991,8 +2139,13 @@ export default function AdminWhatsAppLeads() {
               No WhatsApp Leads Found
             </h3>
             <p className="text-sm text-slate-500 max-w-md mx-auto mb-5">
-              {searchQuery || selectedStage !== "ALL" || selectedSource !== "ALL" || selectedCountry !== "ALL"
-                ? "No leads matched your filter criteria. Try clearing search filters."
+              {searchQuery ||
+              selectedStage !== "ALL" ||
+              selectedSource !== "ALL" ||
+              selectedCountry !== "ALL" ||
+              selectedMonth !== "ALL" ||
+              selectedDate !== ""
+                ? "No leads matched your filter criteria. Try clearing search or date filters."
                 : "Start managing WhatsApp leads by importing from Google Contacts or adding a lead manually."}
             </p>
             <div className="flex justify-center gap-3">
@@ -2032,8 +2185,24 @@ export default function AdminWhatsAppLeads() {
                   <TableHead className="w-[130px] text-slate-800 font-bold text-xs py-3">
                     Pipeline Stage
                   </TableHead>
-                  <TableHead className="text-slate-800 font-bold text-xs py-3 min-w-[150px]">
+                  <TableHead className="w-[165px] max-w-[165px] text-slate-800 font-bold text-xs py-3">
                     Requirement &amp; Notes
+                  </TableHead>
+                  <TableHead
+                    onClick={() => setSortBy((prev) => (prev === "newest" ? "oldest" : "newest"))}
+                    className="w-[115px] text-slate-800 font-bold text-xs py-3 cursor-pointer select-none hover:bg-slate-100/80 transition-colors"
+                    title="Click to toggle Latest / Oldest sorting"
+                  >
+                    <div className="inline-flex items-center gap-1">
+                      <span>Saved Date</span>
+                      {sortBy === "newest" ? (
+                        <ArrowDown className="w-3 h-3 text-blue-600" />
+                      ) : sortBy === "oldest" ? (
+                        <ArrowUp className="w-3 h-3 text-blue-600" />
+                      ) : (
+                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                      )}
+                    </div>
                   </TableHead>
                   <TableHead className="w-[90px] text-slate-800 font-bold text-xs py-3">
                     Last Contact
@@ -2154,15 +2323,15 @@ export default function AdminWhatsAppLeads() {
                       </TableCell>
 
                       {/* Requirement & Notes Preview */}
-                      <TableCell className="align-middle py-2.5">
+                      <TableCell className="align-middle py-2.5 max-w-[165px]">
                         <div
                           onClick={() => {
                             setActiveLeadForNotes(lead);
                             setTempNotes(lead.notes || "");
                             setIsNotesModalOpen(true);
                           }}
-                          className="cursor-pointer group max-w-xs"
-                          title="Click to view/edit notes"
+                          className="cursor-pointer group max-w-[155px]"
+                          title={lead.requirement ? `${lead.requirement}${lead.notes ? ` — ${lead.notes}` : ""}` : "Click to view/edit notes"}
                         >
                           {lead.requirement && (
                             <p className="text-xs text-slate-700 font-medium truncate">
@@ -2171,11 +2340,38 @@ export default function AdminWhatsAppLeads() {
                           )}
                           <p className="text-[11px] text-slate-500 truncate italic group-hover:text-primary transition-colors flex items-center gap-1">
                             <FileText className="w-2.5 h-2.5 flex-shrink-0 text-slate-400" />
-                            {lead.notes
-                              ? lead.notes
-                              : "Click to add notes / requirements..."}
+                            <span className="truncate">
+                              {lead.notes ? lead.notes : "Add notes..."}
+                            </span>
                           </p>
                         </div>
+                      </TableCell>
+
+                      {/* Saved Date */}
+                      <TableCell className="align-middle py-2.5 whitespace-nowrap">
+                        {(() => {
+                          const d = new Date(lead.createdAt);
+                          if (Number.isNaN(d.getTime())) {
+                            return <span className="text-[11px] text-slate-400 italic">—</span>;
+                          }
+                          return (
+                            <div className="flex flex-col">
+                              <span className="text-xs font-medium text-slate-700">
+                                {d.toLocaleDateString("en-IN", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {d.toLocaleTimeString("en-IN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </TableCell>
 
                       {/* Last Contacted */}
