@@ -2023,7 +2023,7 @@ export default function AdminWhatsAppLeads() {
               <SelectTrigger className="h-9 w-[140px] bg-white border-slate-200 text-xs">
                 <SelectValue placeholder="Filter Country" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="max-h-64">
                 <SelectItem value="ALL">All Countries</SelectItem>
                 {uniqueCountries.map((c) => (
                   <SelectItem key={c} value={c}>
