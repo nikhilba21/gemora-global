@@ -453,37 +453,68 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
       });
     }
 
+    function findScrollPane() {
+      const ps = document.getElementById('pane-side');
+      if (ps) {
+        if (ps.scrollHeight > ps.clientHeight + 20) return ps;
+        const kids = ps.querySelectorAll('div');
+        for (let i = 0; i < kids.length; i++) {
+          const st = getComputedStyle(kids[i]);
+          if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && kids[i].scrollHeight > kids[i].clientHeight + 20) {
+            return kids[i];
+          }
+        }
+        return ps;
+      }
+      return document.body;
+    }
+
+    const pane = findScrollPane();
+    pane.scrollTop = 0;
+    await new Promise(r => setTimeout(r, 300));
     scanVisible();
 
-    b.innerHTML = '<b style="color:#D4AF37;">⚡ Gemora Deep Chat Scanner</b><br/>Found <b style="color:#34D399;font-size:16px;" id="gm-lead-count">' + leads.length + '</b> unsaved leads.<br/><span style="color:#93c5fd;font-size:11px;" id="gm-status">Auto-scrolling your chat list to capture all chats...</span><br/><button id="gm-stop-btn" style="margin-top:10px;padding:6px 14px;background:#D4AF37;color:#1A237E;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">⏹️ Finish &amp; Sync (' + leads.length + ' Leads)</button>';
+    b.innerHTML = '<b style="color:#D4AF37;">⚡ Gemora Deep Chat Scanner</b><br/>Found <b style="color:#34D399;font-size:16px;" id="gm-lead-count">' + leads.length + '</b> unsaved leads.<br/><span style="color:#93c5fd;font-size:11px;" id="gm-status">Auto-scrolling until the end of your chat list...</span><br/><button id="gm-stop-btn" style="margin-top:10px;padding:6px 14px;background:#D4AF37;color:#1A237E;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">⏹️ Finish &amp; Sync (' + leads.length + ' Leads)</button>';
 
     const stopBtn = document.getElementById('gm-stop-btn');
     if (stopBtn) {
       stopBtn.onclick = () => { isStopped = true; };
     }
 
-    const pane = document.getElementById('pane-side') || document.body;
     let lastScroll = -1;
+    let lastHeight = -1;
     let stuckCount = 0;
-    const maxRounds = 50;
+    let round = 0;
 
-    for (let round = 0; round < maxRounds && !isStopped; round++) {
-      pane.scrollTop += 650;
-      await new Promise(r => setTimeout(r, 450));
+    while (!isStopped && round < 10000) {
+      round++;
+      const step = Math.max(400, Math.floor((pane.clientHeight || 650) * 0.72));
+      pane.scrollTop += step;
+      await new Promise(r => setTimeout(r, 350));
       scanVisible();
 
       const countEl = document.getElementById('gm-lead-count');
       if (countEl) countEl.innerText = leads.length;
+      const statusEl = document.getElementById('gm-status');
+      if (statusEl) statusEl.innerText = 'Scanning full list (step ' + round + ')... Click below anytime to finish early.';
       const btn = document.getElementById('gm-stop-btn');
       if (btn) btn.innerText = '⏹️ Finish & Sync (' + leads.length + ' Leads)';
 
-      if (pane.scrollTop === lastScroll) {
+      if (pane.scrollTop === lastScroll && pane.scrollHeight === lastHeight) {
         stuckCount++;
-        if (stuckCount >= 3) break;
+        if (stuckCount === 2 || stuckCount === 4 || stuckCount === 6) {
+          pane.scrollTop = Math.max(0, pane.scrollTop - 150);
+          await new Promise(r => setTimeout(r, 250));
+          pane.scrollTop = pane.scrollHeight;
+          await new Promise(r => setTimeout(r, 500));
+          scanVisible();
+        }
+        if (stuckCount >= 8) break;
       } else {
         stuckCount = 0;
       }
       lastScroll = pane.scrollTop;
+      lastHeight = pane.scrollHeight;
     }
 
     if (leads.length === 0) {
