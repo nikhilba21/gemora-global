@@ -34,6 +34,16 @@ function cleanText(text: string): string {
     .trim();
 }
 
+function optimizeImageUrl(url: string, width = 800): string {
+  if (!url || !url.includes("res.cloudinary.com/") || !url.includes("/image/upload/")) {
+    return url;
+  }
+  if (url.includes("/f_auto") || url.includes(",f_auto")) {
+    return url;
+  }
+  return url.replace("/image/upload/", `/image/upload/f_auto,q_auto,w_${width}/`);
+}
+
 
 // ── Static data ────────────────────────────────────────────────
 const CATEGORY_IMAGES: Record<string, string> = {
@@ -284,7 +294,7 @@ function ProductCard({
     >
       <div className="aspect-square overflow-hidden relative">
         <img
-          src={product.imageUrls[0] || FALLBACK_IMAGE}
+          src={optimizeImageUrl(product.imageUrls[0] || FALLBACK_IMAGE, 500)}
           alt={`${product.name} — imitation jewellery by Gemora Global`}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
@@ -451,6 +461,7 @@ export default function Home() {
   const [newArrivalProducts, setNewArrivalProducts] = useState<Product[]>([]);
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [heroImage1Raw, setHeroImage1Raw] = useState<string | null>(null);
+  const [heroImage1Resolved, setHeroImage1Resolved] = useState(false);
   const [heroImage2Raw, setHeroImage2Raw] = useState<string | null>(null);
   const [heroImage3Raw, setHeroImage3Raw] = useState<string | null>(null);
 
@@ -467,9 +478,18 @@ export default function Home() {
     fetch(`${HOME_API}/api/products/featured`).then(r=>r.json()).then(parseProducts).then(setFeaturedProducts).catch(()=>{});
     fetch(`${HOME_API}/api/products/new-arrivals`).then(r=>r.json()).then(parseProducts).then(setNewArrivalProducts).catch(()=>{});
     fetch(`${HOME_API}/api/testimonials`).then(r=>r.json()).then(setTestimonials).catch(()=>{});
-    fetch(`${HOME_API}/api/content/hero_image_1`).then(r=>r.json()).then(d=>setHeroImage1Raw(d.value)).catch(()=>{});
+
+    const fallbackTimer = setTimeout(() => setHeroImage1Resolved(true), 1500);
+    const earlyPromise = (window as any).__heroImg1Promise as Promise<{ value?: string } | null> | undefined;
+    const heroPromise = earlyPromise || fetch(`${HOME_API}/api/content/hero_image_1`).then(r=>r.json()).catch(()=>null);
+    heroPromise.then((d) => {
+      if (d?.value) setHeroImage1Raw(d.value);
+      setHeroImage1Resolved(true);
+    }).catch(() => setHeroImage1Resolved(true));
+
     fetch(`${HOME_API}/api/content/hero_image_2`).then(r=>r.json()).then(d=>setHeroImage2Raw(d.value)).catch(()=>{});
     fetch(`${HOME_API}/api/content/hero_image_3`).then(r=>r.json()).then(d=>setHeroImage3Raw(d.value)).catch(()=>{});
+    return () => clearTimeout(fallbackTimer);
   }, [HOME_API]);
 
   // getContent returns string | null (backend.d.ts) or [] | [string] (Motoko opt) — handle both
@@ -478,16 +498,22 @@ export default function Home() {
     if (Array.isArray(v) && v.length > 0) return v[0] as string;
     return null;
   };
+  const heroWidth = typeof window !== "undefined" && window.innerWidth < 768 ? 800 : 1400;
   const heroImageFallback =
     "/assets/generated/hero-jewellery-banner.dim_1600x700.webp";
-  const heroImage1 = toStr(heroImage1Raw) ?? heroImageFallback;
-  const heroImage2 = toStr(heroImage2Raw);
-  const heroImage3 = toStr(heroImage3Raw);
-  // Filter valid hero images and ensure fallback is included if needed
+  const hero1Str = toStr(heroImage1Raw);
+  const heroImage1 = hero1Str
+    ? optimizeImageUrl(hero1Str, heroWidth)
+    : heroImage1Resolved
+      ? heroImageFallback
+      : null;
+  const heroImage2RawStr = toStr(heroImage2Raw);
+  const heroImage3RawStr = toStr(heroImage3Raw);
+  const heroImage2 = heroImage2RawStr ? optimizeImageUrl(heroImage2RawStr, heroWidth) : null;
+  const heroImage3 = heroImage3RawStr ? optimizeImageUrl(heroImage3RawStr, heroWidth) : null;
+  // Filter valid hero images
   const heroImages = [heroImage1, heroImage2, heroImage3]
     .filter((url): url is string => typeof url === 'string' && url.length > 0);
-  
-  if (heroImages.length === 0) heroImages.push(heroImageFallback);
   const heroSlideCount = heroImages.length;
 
   // Slider state
@@ -520,15 +546,13 @@ export default function Home() {
 
   const getCategoryImage = (cat: Category) => {
     if (cat.imageUrl && !cat.imageUrl.includes("placehold.co"))
-      return cat.imageUrl;
+      return optimizeImageUrl(cat.imageUrl, 500);
     return CATEGORY_IMAGES[cat.name] || FALLBACK_IMAGE;
   };
 
 
   return (
     <div className="min-h-screen bg-background overflow-x-hidden">
-      {/* Preload critical LCP image for mobile performance */}
-      <link rel="preload" as="image" href="/assets/generated/hero-jewellery-banner.dim_1600x700.webp" fetchPriority="high" />
       <Navbar />
       <main id="main-content">
       {/* ── Hero Slider — CLEAN, no text overlay ──────────────── */}

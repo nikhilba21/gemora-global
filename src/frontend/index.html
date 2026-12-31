@@ -39,8 +39,31 @@
     <link rel="alternate" type="text/plain" href="https://www.gemoraglobal.co/llms.txt" title="LLM Knowledge Base" />
     <link rel="alternate" type="text/plain" href="https://www.gemoraglobal.co/llms-full.txt" title="Full LLM Specification" />
 
-    <!-- Preload LCP Image for Performance -->
-    <link rel="preload" href="/assets/generated/hero-jewellery-banner.dim_1600x700.webp" as="image" fetchpriority="high" />
+    <!-- Preconnect API & Image CDN + Early Hero Image Preload -->
+    <link rel="preconnect" href="https://gemora-global-2.onrender.com" crossorigin />
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <script>
+      if (location.pathname === '/') {
+        window.__heroImg1Promise = fetch('https://gemora-global-2.onrender.com/api/content/hero_image_1')
+          .then(function(r){ return r.json(); })
+          .then(function(d){
+            var u = d && d.value;
+            if (typeof u === 'string' && u.length > 0) {
+              var opt = u.indexOf('res.cloudinary.com/') !== -1 && u.indexOf('/image/upload/') !== -1 && u.indexOf('/f_auto') === -1
+                ? u.replace('/image/upload/', '/image/upload/f_auto,q_auto,w_' + (window.innerWidth < 768 ? 800 : 1400) + '/')
+                : u;
+              var l = document.createElement('link');
+              l.rel = 'preload';
+              l.as = 'image';
+              l.fetchPriority = 'high';
+              l.href = opt;
+              document.head.appendChild(l);
+            }
+            return d;
+          })
+          .catch(function(){ return null; });
+      }
+    </script>
 
     <!-- Google Fonts — replacing corrupt local WOFF2 files -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
