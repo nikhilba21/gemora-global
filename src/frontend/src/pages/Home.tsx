@@ -547,7 +547,7 @@ export default function Home() {
       <main id="main-content">
       {/* ── Hero Slider — CLEAN, no text overlay ──────────────── */}
       <section className="w-full bg-[#0d1b3e] pt-14 sm:pt-16" aria-label="Hero image slider">
-        <div className="relative overflow-hidden w-full aspect-[1024/446] max-h-[620px]">
+        <div className="relative overflow-hidden w-full aspect-[2048/892] max-h-[760px]">
           {heroImages.map((src, idx) => (
             <img
               key={src}
@@ -555,18 +555,13 @@ export default function Home() {
               alt={`Gemora Global Wholesale Jewellery Banner — Slide ${idx + 1}`}
               className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${idx === currentSlide ? "opacity-100" : "opacity-0"}`}
               loading={idx === 0 ? "eager" : "lazy"}
+              decoding={idx === 0 ? "sync" : "async"}
               fetchPriority={idx === 0 ? "high" : undefined}
-              width={1024}
-              height={446}
+              width={2048}
+              height={892}
               style={{ display: "block" }}
             />
           ))}
-        {/* Very subtle darkening overlay */}
-        <div
-          className="absolute inset-0 pointer-events-none z-10"
-          style={{ background: "rgba(0,0,0,0.08)" }}
-          aria-hidden="true"
-        />
         {heroSlideCount > 1 && (
           <>
             <button
