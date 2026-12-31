@@ -461,7 +461,6 @@ export default function Home() {
   const [newArrivalProducts, setNewArrivalProducts] = useState<Product[]>([]);
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [heroImage1Raw, setHeroImage1Raw] = useState<string | null>(null);
-  const [heroImage1Resolved, setHeroImage1Resolved] = useState(false);
   const [heroImage2Raw, setHeroImage2Raw] = useState<string | null>(null);
   const [heroImage3Raw, setHeroImage3Raw] = useState<string | null>(null);
 
@@ -478,18 +477,9 @@ export default function Home() {
     fetch(`${HOME_API}/api/products/featured`).then(r=>r.json()).then(parseProducts).then(setFeaturedProducts).catch(()=>{});
     fetch(`${HOME_API}/api/products/new-arrivals`).then(r=>r.json()).then(parseProducts).then(setNewArrivalProducts).catch(()=>{});
     fetch(`${HOME_API}/api/testimonials`).then(r=>r.json()).then(setTestimonials).catch(()=>{});
-
-    const fallbackTimer = setTimeout(() => setHeroImage1Resolved(true), 1500);
-    const earlyPromise = (window as any).__heroImg1Promise as Promise<{ value?: string } | null> | undefined;
-    const heroPromise = earlyPromise || fetch(`${HOME_API}/api/content/hero_image_1`).then(r=>r.json()).catch(()=>null);
-    heroPromise.then((d) => {
-      if (d?.value) setHeroImage1Raw(d.value);
-      setHeroImage1Resolved(true);
-    }).catch(() => setHeroImage1Resolved(true));
-
+    fetch(`${HOME_API}/api/content/hero_image_1`).then(r=>r.json()).then(d=>setHeroImage1Raw(d.value)).catch(()=>{});
     fetch(`${HOME_API}/api/content/hero_image_2`).then(r=>r.json()).then(d=>setHeroImage2Raw(d.value)).catch(()=>{});
     fetch(`${HOME_API}/api/content/hero_image_3`).then(r=>r.json()).then(d=>setHeroImage3Raw(d.value)).catch(()=>{});
-    return () => clearTimeout(fallbackTimer);
   }, [HOME_API]);
 
   // getContent returns string | null (backend.d.ts) or [] | [string] (Motoko opt) — handle both
@@ -499,17 +489,17 @@ export default function Home() {
     return null;
   };
   const heroWidth = typeof window !== "undefined" && window.innerWidth < 768 ? 800 : 1400;
-  const heroImageFallback =
-    "/assets/generated/hero-jewellery-banner.dim_1600x700.webp";
+  const heroDefault1 = "/assets/generated/hero-banner-1.webp";
+  const heroDefault2 = "/assets/generated/hero-banner-2.webp";
   const hero1Str = toStr(heroImage1Raw);
-  const heroImage1 = hero1Str
-    ? optimizeImageUrl(hero1Str, heroWidth)
-    : heroImage1Resolved
-      ? heroImageFallback
-      : null;
+  const isLegacyHero1 = hero1Str && hero1Str.includes("foednnd2nna3ic0fqjmu");
+  const heroImage1 =
+    hero1Str && !isLegacyHero1 ? optimizeImageUrl(hero1Str, heroWidth) : heroDefault1;
   const heroImage2RawStr = toStr(heroImage2Raw);
   const heroImage3RawStr = toStr(heroImage3Raw);
-  const heroImage2 = heroImage2RawStr ? optimizeImageUrl(heroImage2RawStr, heroWidth) : null;
+  const heroImage2 = heroImage2RawStr
+    ? optimizeImageUrl(heroImage2RawStr, heroWidth)
+    : heroDefault2;
   const heroImage3 = heroImage3RawStr ? optimizeImageUrl(heroImage3RawStr, heroWidth) : null;
   // Filter valid hero images
   const heroImages = [heroImage1, heroImage2, heroImage3]
@@ -556,28 +546,21 @@ export default function Home() {
       <Navbar />
       <main id="main-content">
       {/* ── Hero Slider — CLEAN, no text overlay ──────────────── */}
-      <section
-        className="relative overflow-hidden w-full bg-[#0d1130]"
-        style={{
-          height: "clamp(280px, 55vw, 680px)",
-          minHeight: "280px",
-          maxHeight: "680px",
-        }}
-        aria-label="Hero image slider"
-      >
-        {heroImages.map((src, idx) => (
-          <img
-            key={src}
-            src={src}
-            alt={`Gemora Global — slide ${idx + 1}`}
-            className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${idx === currentSlide ? "opacity-100" : "opacity-0"}`}
-            loading={idx === 0 ? "eager" : "lazy"}
-            fetchPriority={idx === 0 ? "high" : undefined}
-            width={1600}
-            height={900}
-            style={{ display: "block", aspectRatio: "1600/900" }}
-          />
-        ))}
+      <section className="w-full bg-[#0d1b3e] pt-14 sm:pt-16" aria-label="Hero image slider">
+        <div className="relative overflow-hidden w-full aspect-[1024/446] max-h-[620px]">
+          {heroImages.map((src, idx) => (
+            <img
+              key={src}
+              src={src}
+              alt={`Gemora Global Wholesale Jewellery Banner — Slide ${idx + 1}`}
+              className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${idx === currentSlide ? "opacity-100" : "opacity-0"}`}
+              loading={idx === 0 ? "eager" : "lazy"}
+              fetchPriority={idx === 0 ? "high" : undefined}
+              width={1024}
+              height={446}
+              style={{ display: "block" }}
+            />
+          ))}
         {/* Very subtle darkening overlay */}
         <div
           className="absolute inset-0 pointer-events-none z-10"
@@ -619,6 +602,7 @@ export default function Home() {
             </div>
           </>
         )}
+        </div>
       </section>
 
       {/* ── Business Positioning — below hero ────── */}

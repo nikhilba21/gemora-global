@@ -118,8 +118,8 @@ export const api = {
   // Content / CMS
   getContent: (key: string) => apiFetch<{ value: string | null }>(`/api/content/${key}`),
   getPageContent: (pageId: string) => apiFetch<[string, string][]>(`/api/content/page/${pageId}`),
-  setContent: (key: string, value: string) => apiFetch('/api/content', { method: 'POST', body: JSON.stringify({ key, value }) }),
-  setPageContent: (pageId: string, fields: [string, string][]) => apiFetch('/api/content/page', { method: 'POST', body: JSON.stringify({ pageId, fields }) }),
+  setContent: (key: string, value: string) => apiFetch('/api/content', { method: 'POST', body: JSON.stringify({ key, value }), timeoutMs: 25000 }),
+  setPageContent: (pageId: string, fields: [string, string][]) => apiFetch('/api/content/page', { method: 'POST', body: JSON.stringify({ pageId, fields }), timeoutMs: 25000 }),
 
   // Dashboard
   getStats: () => apiFetch<DashboardStats>('/api/dashboard/stats'),

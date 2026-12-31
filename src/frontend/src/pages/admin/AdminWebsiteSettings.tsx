@@ -8,7 +8,6 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import AdminLayout from "../../components/AdminLayout";
 import { useStorageUpload } from "../../hooks/useStorageUpload";
-import { useActor } from "../../hooks/useActor";
 
 const BOX = {
   background: "#fff",
@@ -46,7 +45,6 @@ type SlotInfo = {
 };
 
 export default function AdminWebsiteSettings() {
-  const { actor } = useActor();
   const qc = useQueryClient();
   const { uploadFileDetailed, uploading, converting, uploadError } =
     useStorageUpload();
@@ -80,20 +78,14 @@ export default function AdminWebsiteSettings() {
   const { data: contentMap } = useQuery({
     queryKey: ["content-all"],
     queryFn: async () => {
-      if (!actor) return {};
       const entries = await Promise.all(
         keys.map(async (k) => {
-          const v = await actor.getContent(k);
-          // getContent returns string | null (backend.d.ts)
-          const val =
-            typeof v === "string"
-              ? v
-              : v == null
-                ? ""
-                : Array.isArray(v)
-                  ? (v[0] ?? "")
-                  : "";
-          return [k, val] as [string, string];
+          try {
+            const res = await api.getContent(k);
+            return [k, res?.value ?? ""] as [string, string];
+          } catch {
+            return [k, ""] as [string, string];
+          }
         }),
       );
       return Object.fromEntries(entries);
@@ -115,7 +107,8 @@ export default function AdminWebsiteSettings() {
       toast.success("Setting saved");
       qc.invalidateQueries({ queryKey: ["content-all"] });
     },
-    onError: () => toast.error("Failed to save setting"),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Failed to save setting"),
   });
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,10 +119,12 @@ export default function AdminWebsiteSettings() {
       await api.setContent("logo_url", result.url);
       toast.success(`Logo updated (WebP, ${result.webpKB.toFixed(0)}KB)`);
       qc.invalidateQueries({ queryKey: ["content-all"] });
-    } catch {
-      toast.error(
-        "Upload failed — please check your internet connection and try again",
-      );
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? `Upload failed: ${err.message}`
+          : "Upload failed — please try again";
+      toast.error(msg);
     }
     if (logoFileRef.current) logoFileRef.current.value = "";
   };
@@ -149,12 +144,14 @@ export default function AdminWebsiteSettings() {
       setSlotConverting((s) => ({ ...s, [slotKey]: false }));
       await api.setContent(slotKey, result.url);
       setSlotWebpKB((s) => ({ ...s, [slotKey]: result.webpKB }));
-      toast.success(`Slide updated — WebP ${result.webpKB.toFixed(0)}KB`);
+      toast.success(`Slide updated — ${result.webpKB.toFixed(0)}KB`);
       qc.invalidateQueries({ queryKey: ["content-all"] });
       qc.invalidateQueries({ queryKey: ["content", slotKey] });
-    } catch {
+    } catch (err) {
       const msg =
-        "Upload failed — please check your internet connection and try again";
+        err instanceof Error && err.message
+          ? `Upload failed: ${err.message}`
+          : "Upload failed — please try again";
       setSlotError((s) => ({ ...s, [slotKey]: msg }));
       toast.error(msg);
     }
