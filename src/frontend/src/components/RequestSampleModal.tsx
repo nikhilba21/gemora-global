@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FlaskConical, Mail, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import api from "../lib/api";
 import { trackWhatsAppInquiry, trackFormInquiry } from "../utils/analytics";
 
 const WHATSAPP_ICON = (
@@ -125,10 +126,23 @@ export default function RequestSampleModal({
       .join("\n");
   };
 
+  const saveSampleToCRM = (channel: string) => {
+    api
+      .submitInquiry({
+        name: form.name.trim(),
+        country: form.country || "International",
+        whatsapp: form.whatsapp.trim(),
+        requirement: `[Sample Request via ${channel}] ${buildMessage()}`,
+        source: `Sample Request (${channel})`,
+      })
+      .catch(() => {});
+  };
+
   const handleWhatsApp = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
     trackWhatsAppInquiry(productName || "sample_request", "sample_request_whatsapp");
+    saveSampleToCRM("WhatsApp");
     const msg = buildMessage();
     window.open(
       `https://wa.me/917976341419?text=${encodeURIComponent(msg)}`,
@@ -142,6 +156,7 @@ export default function RequestSampleModal({
     e.preventDefault();
     if (!validate()) return;
     trackFormInquiry(productName || "sample_request_email");
+    saveSampleToCRM("Email");
     const subject = `Sample Request: ${productName}`;
     const body = buildMessage();
     window.open(

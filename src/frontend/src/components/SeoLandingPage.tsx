@@ -199,6 +199,7 @@ export default function SeoLandingPage({
   const [form, setForm] = useState({
     name: "",
     email: "",
+    whatsapp: "",
     country: "",
     message: "",
   });
@@ -207,8 +208,27 @@ export default function SeoLandingPage({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     trackWhatsAppInquiry(h1, "inquiry_form");
+    const reqSummary = [
+      `Landing Page: ${h1}`,
+      form.email ? `Email: ${form.email}` : null,
+      form.message,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    api
+      .submitInquiry({
+        name: form.name,
+        country: form.country || "International",
+        whatsapp: form.whatsapp || form.email,
+        requirement: reqSummary,
+        source: `SEO Landing (${targetKeyword})`,
+      })
+      .catch(() => {});
+
     const text = [
       `Name: ${form.name}`,
+      form.whatsapp ? `WhatsApp: ${form.whatsapp}` : null,
       `Email: ${form.email}`,
       form.country ? `Country: ${form.country}` : null,
       `Message: ${form.message}`,
@@ -643,20 +663,38 @@ export default function SeoLandingPage({
                   />
                 </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="seo-country" className="text-sm">
-                  Country / Market
-                </Label>
-                <Input
-                  id="seo-country"
-                  placeholder="e.g. United Kingdom, UAE, USA"
-                  value={form.country}
-                  onChange={(e) =>
-                    setForm({ ...form, country: e.target.value })
-                  }
-                  data-ocid="seo.input"
-                  className="w-full"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="seo-whatsapp" className="text-sm">
+                    WhatsApp / Phone Number
+                  </Label>
+                  <Input
+                    id="seo-whatsapp"
+                    type="tel"
+                    placeholder="+44 7911 123456 or +91 98765 43210"
+                    value={form.whatsapp}
+                    onChange={(e) =>
+                      setForm({ ...form, whatsapp: e.target.value })
+                    }
+                    data-ocid="seo.whatsapp"
+                    className="w-full"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="seo-country" className="text-sm">
+                    Country / Market
+                  </Label>
+                  <Input
+                    id="seo-country"
+                    placeholder="e.g. United Kingdom, UAE, USA"
+                    value={form.country}
+                    onChange={(e) =>
+                      setForm({ ...form, country: e.target.value })
+                    }
+                    data-ocid="seo.input"
+                    className="w-full"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="seo-message" className="text-sm">

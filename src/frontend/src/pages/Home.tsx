@@ -2,10 +2,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, ShieldCheck, Star, TrendingUp, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import api from "../lib/api";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import CatalogueDownloadSection from "../components/CatalogueDownloadSection";
@@ -15,8 +18,8 @@ import { usePageContent } from "../hooks/usePageContent";
 import { usePageSEO } from "../hooks/usePageSEO";
 import type { Category, Product, Testimonial } from "../types";
 import { useCanonical } from '../hooks/useCanonical';
-import { trackWhatsAppInquiry } from "../utils/analytics";
-import { getSafeBlogImage } from "../utils/blogService";
+import { trackFormInquiry, trackWhatsAppInquiry } from "../utils/analytics";
+import { getSafeBlogImage } from "../utils/blogImages";
 
 /** Remove Kanhai Jewels boilerplate text from product descriptions */
 function cleanText(text: string): string {
@@ -251,7 +254,7 @@ function QuickViewModal({
                 className="border-primary text-primary hover:bg-primary/10 w-full"
                 data-ocid="quickview.details"
               >
-                <Link to={`/products/${product.id}`}>View Full Details</Link>
+                <Link to={`/products/item/${product.id}`}>View Full Details</Link>
               </Button>
             </div>
           </div>
@@ -317,7 +320,7 @@ function ProductCard({
         )}
       </div>
       <Link
-        to={`/products/${product.id}`}
+        to={`/products/item/${product.id}`}
         className="block p-2.5 md:p-3"
         data-ocid="product.link"
       >
@@ -347,6 +350,49 @@ export default function Home() {
     setWaProductName(p.name);
     setWaPopupOpen(true);
     trackWhatsAppInquiry(p.name, "homepage_quickview");
+  };
+
+  const [quickQuote, setQuickQuote] = useState({
+    name: "",
+    whatsapp: "",
+    country: "",
+    requirement: "",
+  });
+  const [quickQuoteSubmitting, setQuickQuoteSubmitting] = useState(false);
+  const [quickQuoteDone, setQuickQuoteDone] = useState(false);
+
+  const handleQuickQuoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickQuote.name.trim() || !quickQuote.whatsapp.trim()) {
+      toast.error("Please enter your Name and WhatsApp Number.");
+      return;
+    }
+    setQuickQuoteSubmitting(true);
+    try {
+      await api.submitInquiry({
+        name: quickQuote.name.trim(),
+        whatsapp: quickQuote.whatsapp.trim(),
+        country: quickQuote.country.trim() || "International",
+        requirement:
+          quickQuote.requirement.trim() ||
+          "Homepage Quick Quote — Wholesale Price List & Catalogue Request",
+        source: "Homepage Quick Quote Form",
+      });
+      trackFormInquiry("homepage_quick_quote");
+      setQuickQuoteDone(true);
+      toast.success("Quote request received! Our export desk will WhatsApp you shortly.");
+      setQuickQuote({ name: "", whatsapp: "", country: "", requirement: "" });
+    } catch {
+      toast.error("Could not submit form. Opening WhatsApp instead...");
+      const msg = `Hi Gemora Global! Name: ${quickQuote.name}, WhatsApp: ${quickQuote.whatsapp}, Country: ${quickQuote.country || "N/A"}, Requirement: ${quickQuote.requirement || "Wholesale Price List"}`;
+      window.open(
+        `https://wa.me/917976341419?text=${encodeURIComponent(msg)}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      setQuickQuoteSubmitting(false);
+    }
   };
 
   usePageSEO({
@@ -578,20 +624,33 @@ export default function Home() {
               🏆 10+ Years Export Experience
             </span>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center items-center">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-3 md:gap-4 justify-center items-center">
             <Button
               asChild
               size="lg"
-              className="bg-accent text-primary font-bold hover:bg-accent/90 px-6 md:px-8 w-full sm:w-auto min-w-[200px] transition-transform duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg"
+              className="bg-accent text-primary font-bold hover:bg-accent/90 px-6 md:px-8 w-full sm:w-auto min-w-[190px] transition-transform duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg"
               data-ocid="hero.cta_products"
             >
               <Link to="/products">View Products</Link>
             </Button>
             <Button
+              type="button"
+              size="lg"
+              onClick={() => {
+                setWaProductName("Wholesale Imitation Jewellery Catalogue & Price List");
+                setWaPopupOpen(true);
+                trackWhatsAppInquiry("homepage_hero_quote", "hero_cta");
+              }}
+              className="bg-green-600 hover:bg-green-500 text-white font-bold px-6 md:px-8 w-full sm:w-auto min-w-[210px] transition-transform duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg"
+              data-ocid="hero.cta_quote"
+            >
+              Get Wholesale Price List
+            </Button>
+            <Button
               asChild
               size="lg"
               variant="outline"
-              className="border-white text-white hover:bg-white hover:text-primary px-6 md:px-8 w-full sm:w-auto min-w-[200px] transition-all duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg font-bold"
+              className="border-white text-white hover:bg-white hover:text-primary px-6 md:px-8 w-full sm:w-auto min-w-[190px] transition-all duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg font-bold"
               data-ocid="hero.cta_catalog"
             >
               <Link to="/catalogues">Download Catalogues</Link>
@@ -1408,31 +1467,111 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── CTA ───────────────────────────────────────────────── */}
-      <section className="bg-primary/10 border-y border-primary/20 py-8 md:py-16">
-        <div className="container px-4 md:px-6 text-center">
-          <h2 className="font-serif text-2xl md:text-3xl lg:text-4xl font-bold mb-3 md:mb-4 text-primary">
-            Ready to Start Wholesale?
-          </h2>
-          <p className="text-muted-foreground max-w-xl mx-auto mb-6 md:mb-8 text-sm md:text-base">
-            Download our{" "}
-            <Link to="/gallery" className="text-primary hover:underline">
-              product catalogue
-            </Link>{" "}
-            or{" "}
-            <Link to="/contact" className="text-primary hover:underline">
-              contact us
-            </Link>{" "}
-            for pricing, MOQ details, and latest designs.
-          </p>
+      {/* ── CTA & Inline Wholesale Quote Form ─────────────────── */}
+      <section className="bg-primary/10 border-y border-primary/20 py-10 md:py-16">
+        <div className="container px-4 md:px-6">
+          <div className="max-w-3xl mx-auto text-center mb-8">
+            <h2 className="font-serif text-2xl md:text-3xl lg:text-4xl font-bold mb-3 md:mb-4 text-primary">
+              Ready to Start Wholesale?
+            </h2>
+            <p className="text-muted-foreground max-w-xl mx-auto text-sm md:text-base">
+              Get our factory-direct{" "}
+              <Link to="/catalogues" className="text-primary hover:underline font-medium">
+                2026 wholesale catalogue &amp; price list
+              </Link>{" "}
+              directly on your WhatsApp or{" "}
+              <Link to="/contact" className="text-primary hover:underline font-medium">
+                contact our export desk
+              </Link>
+              . MOQ 50 units per design.
+            </p>
+          </div>
+
+          <div className="max-w-2xl mx-auto bg-background border border-primary/20 rounded-2xl p-5 sm:p-7 shadow-lg mb-6">
+            {quickQuoteDone ? (
+              <div className="text-center py-4 space-y-3">
+                <p className="text-lg font-bold text-green-700">
+                  Inquiry Saved! Our Export Manager will message you shortly.
+                </p>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <a
+                    href="https://wa.me/917976341419?text=Hi%20Gemora%20Global%2C%20I%20just%20submitted%20a%20wholesale%20quote%20request%20on%20your%20website."
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center bg-green-600 hover:bg-green-500 text-white font-semibold text-sm px-5 py-2.5 rounded-lg"
+                  >
+                    Chat on WhatsApp Now
+                  </a>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setQuickQuoteDone(false)}
+                  >
+                    Send Another Request
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleQuickQuoteSubmit} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    required
+                    placeholder="Your Name *"
+                    value={quickQuote.name}
+                    onChange={(e) =>
+                      setQuickQuote((q) => ({ ...q, name: e.target.value }))
+                    }
+                    className="h-11 bg-card"
+                  />
+                  <Input
+                    required
+                    type="tel"
+                    placeholder="WhatsApp No. (+Code) *"
+                    value={quickQuote.whatsapp}
+                    onChange={(e) =>
+                      setQuickQuote((q) => ({ ...q, whatsapp: e.target.value }))
+                    }
+                    className="h-11 bg-card"
+                  />
+                  <Input
+                    placeholder="Country (e.g. UK, UAE, USA)"
+                    value={quickQuote.country}
+                    onChange={(e) =>
+                      setQuickQuote((q) => ({ ...q, country: e.target.value }))
+                    }
+                    className="h-11 bg-card"
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Input
+                    placeholder="Products needed (e.g. Kundan sets, AD earrings, MOQ 50...)"
+                    value={quickQuote.requirement}
+                    onChange={(e) =>
+                      setQuickQuote((q) => ({ ...q, requirement: e.target.value }))
+                    }
+                    className="h-11 bg-card flex-1"
+                  />
+                  <Button
+                    type="submit"
+                    disabled={quickQuoteSubmitting}
+                    className="h-11 px-6 bg-primary text-primary-foreground hover:bg-primary/90 font-bold shrink-0"
+                  >
+                    {quickQuoteSubmitting ? "Sending..." : "Get Price List Now"}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center items-center">
             <Button
               asChild
               size="lg"
-              className="bg-primary text-primary-foreground hover:bg-primary/90 px-8 md:px-10 w-full sm:w-auto min-w-[200px]"
+              variant="outline"
+              className="border-primary text-primary hover:bg-primary hover:text-white px-8 md:px-10 w-full sm:w-auto min-w-[200px]"
               data-ocid="cta.inquiry"
             >
-              <Link to="/contact">Send Inquiry Now</Link>
+              <Link to="/contact">Full Inquiry Form</Link>
             </Button>
             <a
               href="/catalogue.pdf"

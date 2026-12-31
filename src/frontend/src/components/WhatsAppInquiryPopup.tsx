@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import api from "../lib/api";
 import { trackWhatsAppInquiry } from "../utils/analytics";
 
 interface WhatsAppInquiryPopupProps {
@@ -15,6 +16,7 @@ interface WhatsAppInquiryPopupProps {
 interface FormState {
   quantity: string;
   buyerName: string;
+  whatsapp: string;
   buyerCountry: string;
   message: string;
 }
@@ -27,6 +29,7 @@ interface FormErrors {
 const EMPTY_FORM: FormState = {
   quantity: "",
   buyerName: "",
+  whatsapp: "",
   buyerCountry: "",
   message: "",
 };
@@ -91,10 +94,29 @@ export default function WhatsAppInquiryPopup({
 
     trackWhatsAppInquiry(productName || "catalog_popup", "popup_submission");
 
+    const reqText = [
+      `Product: ${productName}`,
+      `Qty: ${form.quantity} pcs`,
+      form.message ? `Message: ${form.message}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    api
+      .submitInquiry({
+        name: form.buyerName.trim(),
+        country: form.buyerCountry.trim() || "International",
+        whatsapp: form.whatsapp.trim(),
+        requirement: reqText,
+        source: "Website Quick Inquiry Popup",
+      })
+      .catch(() => {});
+
     const parts = [
       `Hi GEMORA GLOBAL! I am interested in: ${productName}.`,
       `Quantity: ${form.quantity} pcs.`,
       `Name: ${form.buyerName}.`,
+      form.whatsapp ? `WhatsApp: ${form.whatsapp}.` : "",
       form.buyerCountry ? `Country: ${form.buyerCountry}.` : "",
       form.message ? `Message: ${form.message}` : "",
     ]
@@ -222,22 +244,40 @@ export default function WhatsAppInquiryPopup({
                 )}
               </div>
 
-              {/* Buyer Country */}
-              <div>
-                <Label htmlFor="wa-country" className="text-xs font-medium">
-                  Country
-                </Label>
-                <Input
-                  id="wa-country"
-                  type="text"
-                  value={form.buyerCountry}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, buyerCountry: e.target.value }))
-                  }
-                  placeholder="e.g. USA, UK, UAE"
-                  className="mt-1 text-sm"
-                  data-ocid="wa-inquiry.buyer_country"
-                />
+              {/* WhatsApp Number & Buyer Country */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="wa-phone" className="text-xs font-medium">
+                    WhatsApp / Phone
+                  </Label>
+                  <Input
+                    id="wa-phone"
+                    type="tel"
+                    value={form.whatsapp}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, whatsapp: e.target.value }))
+                    }
+                    placeholder="e.g. +91 98765 43210"
+                    className="mt-1 text-sm"
+                    data-ocid="wa-inquiry.whatsapp"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-country" className="text-xs font-medium">
+                    Country
+                  </Label>
+                  <Input
+                    id="wa-country"
+                    type="text"
+                    value={form.buyerCountry}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, buyerCountry: e.target.value }))
+                    }
+                    placeholder="e.g. USA, UK, UAE"
+                    className="mt-1 text-sm"
+                    data-ocid="wa-inquiry.buyer_country"
+                  />
+                </div>
               </div>
 
               {/* Message */}
