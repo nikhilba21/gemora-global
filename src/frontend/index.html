@@ -225,8 +225,9 @@
     </script>
   </head>
   <body>
-    <!-- App Shell / SEO content — rendered immediately to fix FCP, removed when React mounts -->
-    <div id="seo-hero-static" style="font-family:sans-serif;padding:40px 24px;background:#0d1b3e;color:#f5f0e8;max-width:900px;margin:0 auto;border-bottom:2px solid #b8860b;">
+    <div id="root">
+      <!-- App Shell / SEO fallback — replaced atomically when React mounts -->
+      <div id="seo-hero-static" style="font-family:sans-serif;padding:40px 24px;background:#0d1b3e;color:#f5f0e8;max-width:900px;margin:0 auto;border-bottom:2px solid #b8860b;">
         <img src="/assets/uploads/logo-removebg-preview-1.png" alt="Gemora Global Private Limited — Imitation Jewellery Exporter Jaipur" style="height:60px;margin-bottom:24px;" />
         <h1 style="font-size:2rem;font-weight:700;margin:0 0 16px;color:#f5f0e8;line-height:1.3;">
           Wholesale Imitation Jewellery Manufacturer &amp; Exporter — Gemora Global Private Limited, Jaipur
@@ -269,26 +270,8 @@
           <a href="/contact" style="color:#d4a843;text-decoration:none;">Contact</a>
         </nav>
       </div>
-    <div id="root"></div>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
-    <!-- Remove static SEO content once React has fully mounted -->
-    <script>
-      (function() {
-        function removeSeoStatic() {
-          var hero = document.getElementById('seo-hero-static');
-          if (hero) hero.remove();
-          var staticContent = document.getElementById('seo-static-content');
-          if (staticContent) staticContent.remove();
-        }
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', function() {
-            requestAnimationFrame(function() { requestAnimationFrame(removeSeoStatic); });
-          });
-        } else {
-          requestAnimationFrame(function() { requestAnimationFrame(removeSeoStatic); });
-        }
-      })();
-    </script>
     <!--Start of Tawk.to Script (Deferred for Performance)-->
     <script type="text/javascript">
     var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

@@ -588,6 +588,7 @@ export default function Home() {
                   key={src}
                   type="button"
                   onClick={() => setCurrentSlide(idx)}
+                  aria-label={`Go to slide ${idx + 1}`}
                   className={`rounded-full transition-all duration-300 ${idx === currentSlide ? "w-3.5 h-3.5 bg-white" : "w-3 h-3 bg-white/50 hover:bg-white/75"}`}
                 />
               ))}
@@ -921,29 +922,37 @@ export default function Home() {
           </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4">
-          {displayCategories.slice(0, 6).map((cat, i) => (
-            <Link
-              key={String(cat.id)}
-              to={`/products?category=${cat.id}`}
-              className="group relative overflow-hidden rounded-lg aspect-square cursor-pointer transition-transform duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg"
-              data-ocid="category.card"
-            >
-              <img
-                src={getCategoryImage(cat)}
-                alt={`${cat.name} - wholesale imitation jewellery Jaipur`}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                loading="lazy"
-                width={400}
-                height={400}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
-              <div className="absolute bottom-0 left-0 right-0 p-2 md:p-3">
-                <h3 className="font-serif text-white font-semibold text-xs md:text-sm leading-tight">
-                  {cat.name}
-                </h3>
-              </div>
-            </Link>
-          ))}
+          {displayCategories.length === 0
+            ? Array.from({ length: 6 }, (_, idx) => (
+                <div
+                  key={`cat-skeleton-${idx}`}
+                  className="rounded-lg aspect-square bg-muted animate-pulse"
+                  aria-hidden="true"
+                />
+              ))
+            : displayCategories.slice(0, 6).map((cat) => (
+                <Link
+                  key={String(cat.id)}
+                  to={`/products?category=${cat.id}`}
+                  className="group relative overflow-hidden rounded-lg aspect-square cursor-pointer transition-transform duration-200 hover:scale-[1.03] hover:-translate-y-1 hover:shadow-lg"
+                  data-ocid="category.card"
+                >
+                  <img
+                    src={getCategoryImage(cat)}
+                    alt={`${cat.name} - wholesale imitation jewellery Jaipur`}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
+                    width={400}
+                    height={400}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+                  <div className="absolute bottom-0 left-0 right-0 p-2 md:p-3">
+                    <h3 className="font-serif text-white font-semibold text-xs md:text-sm leading-tight">
+                      {cat.name}
+                    </h3>
+                  </div>
+                </Link>
+              ))}
         </div>
         <div className="text-center mt-6 md:mt-8">
           <Button
