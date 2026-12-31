@@ -24,7 +24,9 @@ export default function AdminCustomers() {
     queryKey: ["customers"],
     queryFn: () => api.getContacts(),
   });
-  const customers = rawCustomers?.items || [];
+  const customers = Array.isArray(rawCustomers)
+    ? rawCustomers
+    : (rawCustomers?.items || []);
 
   const { data: inquiries } = useQuery<Inquiry[]>({
     queryKey: ["inquiries"],

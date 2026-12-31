@@ -539,16 +539,65 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
 
     const jsonPayload = JSON.stringify(leads);
     try { navigator.clipboard.writeText(jsonPayload); } catch(e) {}
-    const syncUrl = 'https://www.gemoraglobal.co/admin/whatsapp-leads#sync=' + encodeURIComponent(jsonPayload);
+    const useHash = leads.length <= 250;
+    const targetUrl = useHash
+      ? 'https://www.gemoraglobal.co/admin/whatsapp-leads#sync=' + encodeURIComponent(jsonPayload)
+      : 'https://www.gemoraglobal.co/admin/whatsapp-leads?autosync=1';
 
     let opened = null;
-    try { opened = window.open(syncUrl, '_blank'); } catch(e) {}
+    try { opened = window.open(targetUrl, '_blank'); } catch(e) {}
+
+    let acked = false;
+    function sendToPopup(win) {
+      if (!win || win.closed) return;
+      try { win.postMessage({ type: 'GEMORA_WA_SYNC', leads: leads }, '*'); } catch(e) {}
+    }
+
+    window.addEventListener('message', function onAck(ev) {
+      if (ev && ev.data && ev.data.type === 'GEMORA_WA_SYNC_ACK') {
+        acked = true;
+        window.removeEventListener('message', onAck);
+        if (b) {
+          b.style.background = '#065F46';
+          b.innerHTML = '<b style="color:#34D399;font-size:15px;">✅ Transferred ' + leads.length + ' Leads!</b><br/>Gemora CRM is saving all leads to the database...';
+          setTimeout(function() { if (b) b.remove(); }, 6000);
+        }
+      }
+    });
+
+    if (opened && !useHash) {
+      var tries = 0;
+      var sender = setInterval(function() {
+        tries++;
+        if (acked || !opened || opened.closed || tries > 45) {
+          clearInterval(sender);
+          return;
+        }
+        sendToPopup(opened);
+      }, 600);
+    }
 
     const statusLine = opened
-      ? 'Opening Gemora CRM to save all leads...'
-      : 'Browser blocked auto-popup — click the gold button below to save!';
+      ? 'Opening Gemora CRM to save all ' + leads.length + ' leads...'
+      : 'Browser blocked auto-popup — click the gold button below or Copy JSON & Paste in CRM!';
 
-    b.innerHTML = '<b style="color:#34D399;font-size:15px;">✅ Scan Complete!</b><br/>Captured <b style="color:#fff;font-size:15px;">' + leads.length + '</b> Unsaved Leads.<br/><span style="color:#fde68a;font-size:12px;">' + statusLine + '</span><br/><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><a href="' + syncUrl + '" target="_blank" style="display:inline-block;padding:7px 14px;background:#D4AF37;color:#1A237E;font-weight:bold;border-radius:6px;text-decoration:none;">👉 Save ' + leads.length + ' Leads in CRM</a><button id="gm-copy-json" style="padding:7px 12px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:6px;font-weight:bold;cursor:pointer;">📋 Copy JSON</button></div>';
+    b.innerHTML = '<b style="color:#34D399;font-size:15px;">✅ Scan Complete!</b><br/>Captured <b style="color:#fff;font-size:15px;">' + leads.length + '</b> Leads.<br/><span style="color:#fde68a;font-size:12px;">' + statusLine + '</span><br/><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button id="gm-open-crm" style="display:inline-block;padding:7px 14px;background:#D4AF37;color:#1A237E;font-weight:bold;border:none;border-radius:6px;cursor:pointer;">👉 Save ' + leads.length + ' Leads in CRM</button><button id="gm-copy-json" style="padding:7px 12px;background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:6px;font-weight:bold;cursor:pointer;">📋 Copy JSON</button></div>';
+
+    const openBtn = document.getElementById('gm-open-crm');
+    if (openBtn) {
+      openBtn.onclick = () => {
+        try { navigator.clipboard.writeText(jsonPayload); } catch(e) {}
+        const w = window.open(targetUrl, '_blank');
+        if (w && !useHash) {
+          var t2 = 0;
+          var s2 = setInterval(function() {
+            t2++;
+            if (acked || !w || w.closed || t2 > 45) { clearInterval(s2); return; }
+            sendToPopup(w);
+          }, 600);
+        }
+      };
+    }
 
     const copyBtn = document.getElementById('gm-copy-json');
     if (copyBtn) {
@@ -562,7 +611,7 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
       };
     }
 
-    if (opened) {
+    if (opened && useHash) {
       setTimeout(() => { if (b) b.remove(); }, 8000);
     }
   } catch(err) {
@@ -669,22 +718,31 @@ export default function AdminWhatsAppLeads() {
   };
 
   // Fetch inquiries from backend
-  const { data: rawInquiries, isLoading: isInquiriesLoading } = useQuery<
-    Inquiry[]
-  >({
+  const {
+    data: rawInquiries,
+    isLoading: isInquiriesLoading,
+    isError: isInquiriesError,
+    error: inquiriesError,
+    refetch: refetchInquiries,
+  } = useQuery<Inquiry[]>({
     queryKey: ["inquiries"],
     queryFn: () => api.getInquiries(),
     staleTime: 30000,
+    retry: 2,
   });
+
+  const rawInquiriesList = useMemo(
+    () =>
+      Array.isArray(rawInquiries)
+        ? rawInquiries
+        : ((rawInquiries as any)?.items || []),
+    [rawInquiries]
+  );
 
   // Convert backend inquiries to WhatsAppLead format
   const backendLeads: WhatsAppLead[] = useMemo(() => {
-    const list = Array.isArray(rawInquiries)
-      ? rawInquiries
-      : ((rawInquiries as any)?.items || []);
-
-    return list
-      .filter((inq: any) => inq.whatsapp && inq.whatsapp.trim())
+    return rawInquiriesList
+      .filter((inq: any) => inq.whatsapp && String(inq.whatsapp).trim())
       .map((inq: any) => {
         let stage: PipelineStage = "New";
         const rawStage = (inq.pipelineStage || inq.status || "").toLowerCase();
@@ -703,7 +761,7 @@ export default function AdminWhatsAppLeads() {
         return {
           id: inq.id,
           name: inq.name || "WhatsApp Inquirer",
-          whatsapp: inq.whatsapp,
+          whatsapp: String(inq.whatsapp),
           country: inq.country || "Global",
           source: inq.source || "Website WhatsApp",
           pipelineStage: stage,
@@ -714,7 +772,7 @@ export default function AdminWhatsAppLeads() {
           isCustom: false,
         };
       });
-  }, [rawInquiries]);
+  }, [rawInquiriesList]);
 
   // Combine backend leads + custom/imported leads (strictly deduplicating by phone digits)
   const allLeads: WhatsAppLead[] = useMemo(() => {
@@ -728,15 +786,15 @@ export default function AdminWhatsAppLeads() {
 
     // 1. Add backend inquiries
     backendLeads.forEach((l) => {
-      const key = getDedupeKey(l.whatsapp);
-      if (key && !map.has(key)) {
+      const key = getDedupeKey(l.whatsapp) || `db_${l.id}`;
+      if (!map.has(key)) {
         map.set(key, l);
       }
     });
 
     // 2. Add / merge custom leads (custom leads take priority on CRM stage & notes)
     customLeads.forEach((cl) => {
-      const key = getDedupeKey(cl.whatsapp);
+      const key = getDedupeKey(cl.whatsapp) || (cl.id ? `local_${cl.id}` : "");
       if (key) {
         // Auto-fix country if defaulted or missing and phone number has an international dial code
         let country = cl.country;
@@ -771,7 +829,26 @@ export default function AdminWhatsAppLeads() {
     });
   }, [backendLeads, customLeads]);
 
+  // Leads sitting only in browser localStorage and not yet persisted to PostgreSQL
+  const unsyncedLocalLeads = useMemo(() => {
+    if (isInquiriesLoading || isInquiriesError) return [];
+    const backendKeys = new Set(
+      backendLeads.map((l) => {
+        const d = (l.whatsapp || "").replace(/\D/g, "");
+        return d.length >= 10 ? d.slice(-10) : d;
+      })
+    );
+    return customLeads.filter((cl) => {
+      const d = (cl.whatsapp || "").replace(/\D/g, "");
+      const key = d.length >= 10 ? d.slice(-10) : d;
+      return key.length >= 8 && !backendKeys.has(key);
+    });
+  }, [customLeads, backendLeads, isInquiriesLoading, isInquiriesError]);
+
+  const [isSyncingLocalToDb, setIsSyncingLocalToDb] = useState(false);
+
   const hasProcessedHashSyncRef = useRef(false);
+  const hasProcessedPostMsgRef = useRef(false);
 
   const syncLeadsInBatches = async (
     leads: Array<Record<string, any>>,
@@ -830,38 +907,114 @@ export default function AdminWhatsAppLeads() {
     return { addedCount, existingCount, usedFallback: failedLeads.length > 0 };
   };
 
-  // Auto-import WhatsApp leads from URL hash (#sync=...) when triggered by WhatsApp Web Script
+  const handleSyncLocalToBackend = async () => {
+    if (unsyncedLocalLeads.length === 0) {
+      toast.info("All local leads are already saved in the database!");
+      return;
+    }
+    setIsSyncingLocalToDb(true);
+    const toastId = toast.loading(
+      `Saving ${unsyncedLocalLeads.length} local browser leads to database...`
+    );
+    try {
+      const payload = unsyncedLocalLeads.map((l) => ({
+        name: l.name,
+        whatsapp: l.whatsapp,
+        country: l.country,
+        requirement: l.requirement || "Saved from Local CRM Cache",
+        source: l.source || "Google Contacts",
+      }));
+      const { addedCount, existingCount, usedFallback } = await syncLeadsInBatches(payload, toastId);
+      toast.dismiss(toastId);
+      qc.invalidateQueries({ queryKey: ["inquiries"] });
+      if (usedFallback) {
+        toast.warning(
+          `Partial sync: ${addedCount} saved, some chunks failed. Please click Sync again once API responds.`
+        );
+      } else {
+        toast.success(
+          `Saved ${addedCount} leads to PostgreSQL database (${existingCount} already existed)!`
+        );
+      }
+    } catch (err: any) {
+      toast.dismiss(toastId);
+      toast.error("Sync failed: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsSyncingLocalToDb(false);
+    }
+  };
+
+  // Auto-import WhatsApp leads from URL hash (#sync=...) or postMessage (?autosync=1) when triggered by WhatsApp Web Script
   useEffect(() => {
-    if (typeof window === "undefined" || hasProcessedHashSyncRef.current) return;
+    if (typeof window === "undefined") return;
+
+    const processIncomingLeads = (leads: any[]) => {
+      const toastId = toast.loading(`⚡ Syncing ${leads.length} leads from WhatsApp Web...`);
+      syncLeadsInBatches(leads, toastId)
+        .then(({ addedCount, existingCount, usedFallback }) => {
+          toast.dismiss(toastId);
+          if (usedFallback) {
+            toast.warning(
+              `Synced ${leads.length} leads (${addedCount} saved, some kept in local cache — click "Sync to Database" if needed).`,
+              { duration: 8000 }
+            );
+          } else {
+            toast.success(
+              `✅ Synced ${leads.length} leads to Database! (${addedCount} new added, ${existingCount} already in CRM)`,
+              { duration: 7000 }
+            );
+          }
+          qc.invalidateQueries({ queryKey: ["inquiries"] });
+        })
+        .catch((err) => {
+          toast.dismiss(toastId);
+          toast.error("Sync failed: " + (err?.message || "Unknown error"));
+        });
+    };
+
+    const handlePostMessage = (event: MessageEvent) => {
+      if (
+        !hasProcessedPostMsgRef.current &&
+        event?.data?.type === "GEMORA_WA_SYNC" &&
+        Array.isArray(event.data.leads) &&
+        event.data.leads.length > 0
+      ) {
+        hasProcessedPostMsgRef.current = true;
+        try {
+          if (event.source && "postMessage" in event.source) {
+            (event.source as Window).postMessage({ type: "GEMORA_WA_SYNC_ACK" }, "*");
+          }
+        } catch {
+          // ignore cross-window ack failures
+        }
+        if (window.location.search.includes("autosync=")) {
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+        processIncomingLeads(event.data.leads);
+      }
+    };
+
+    window.addEventListener("message", handlePostMessage);
+
     const hash = window.location.hash;
-    if (hash && hash.startsWith("#sync=")) {
+    if (!hasProcessedHashSyncRef.current && hash && hash.startsWith("#sync=")) {
       hasProcessedHashSyncRef.current = true;
       try {
         const rawJson = decodeURIComponent(hash.slice(6));
         const leads = JSON.parse(rawJson);
         if (Array.isArray(leads) && leads.length > 0) {
           window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          const toastId = toast.loading(`⚡ Syncing ${leads.length} leads from WhatsApp Web...`);
-
-          syncLeadsInBatches(leads, toastId)
-            .then(({ addedCount, existingCount }) => {
-              toast.dismiss(toastId);
-              toast.success(
-                `✅ Synced ${leads.length} leads! (${addedCount} new added, ${existingCount} already in CRM)`,
-                { duration: 7000 }
-              );
-              qc.invalidateQueries({ queryKey: ["inquiries"] });
-            })
-            .catch((err) => {
-              toast.dismiss(toastId);
-              toast.error("Sync failed: " + (err?.message || "Unknown error"));
-            });
+          processIncomingLeads(leads);
         }
       } catch (e) {
         console.error("Failed to parse #sync URL payload", e);
         toast.error("Failed to read scanned WhatsApp leads. Try Copy JSON -> Paste in CRM.");
       }
     }
+
+    return () => {
+      window.removeEventListener("message", handlePostMessage);
+    };
   }, [qc]);
 
   // Filtered & sorted leads based on search, stage, source, country, month, date, and sortBy
@@ -1843,21 +1996,29 @@ export default function AdminWhatsAppLeads() {
       importedCount++;
     }
 
-    // Persist to custom leads
-    persistCustomLeads([...newLeadsToAdd, ...customLeads]);
-
-    // Optional: send to backend
-    for (const l of newLeadsToAdd.slice(0, 50)) {
-      api
-        .submitInquiry({
-          name: l.name,
-          country: l.country,
-          whatsapp: l.whatsapp,
-          requirement: l.requirement,
-          source: l.source,
-        })
-        .catch(() => {});
+    if (newLeadsToAdd.length === 0) {
+      setIsImporting(false);
+      toast.info("All contacts in this file are already in your CRM.", {
+        description: `${duplicateCount} duplicate numbers skipped.`,
+      });
+      return;
     }
+
+    const toastId = toast.loading(
+      `Saving ${newLeadsToAdd.length} Google Contacts to database...`
+    );
+    const { addedCount, existingCount, usedFallback } = await syncLeadsInBatches(
+      newLeadsToAdd.map((l) => ({
+        name: l.name,
+        country: l.country,
+        whatsapp: l.whatsapp,
+        requirement: l.requirement,
+        source: l.source,
+      })),
+      toastId
+    );
+    toast.dismiss(toastId);
+    qc.invalidateQueries({ queryKey: ["inquiries"] });
 
     setIsImporting(false);
     setIsImportModalOpen(false);
@@ -1865,15 +2026,22 @@ export default function AdminWhatsAppLeads() {
     setImportRawText("");
     if (fileInputRef.current) fileInputRef.current.value = "";
 
-    toast.success(
-      `Successfully imported ${importedCount} contacts from Google Contacts!`,
-      {
-        description:
-          duplicateCount > 0
-            ? `${duplicateCount} existing numbers were automatically skipped.`
-            : undefined,
-      }
-    );
+    if (usedFallback) {
+      toast.warning(
+        `Imported ${importedCount} contacts (${addedCount} synced; offline chunks cached locally — click "Save to Database" banner to retry).`,
+        { duration: 7000 }
+      );
+    } else {
+      toast.success(
+        `Successfully saved ${addedCount || importedCount} Google Contacts to Database!`,
+        {
+          description:
+            duplicateCount + existingCount > 0
+              ? `${duplicateCount + existingCount} existing numbers were automatically skipped.`
+              : undefined,
+        }
+      );
+    }
   };
 
   return (
@@ -1956,6 +2124,43 @@ export default function AdminWhatsAppLeads() {
         </div>
       </div>
 
+      {/* Backend Load Error / Recovery Banners */}
+      {isInquiriesError && (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-rose-800">
+            <strong>Database leads load nahi ho paayein:</strong>{" "}
+            {(inquiriesError as Error)?.message || "API timeout or expired login session."}
+            {" "}Agar login expire ho gaya ho to ek baar logout karke dubara Admin login karein.
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => refetchInquiries()}
+            className="border-rose-300 text-rose-700 hover:bg-rose-100 flex-shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry Load
+          </Button>
+        </div>
+      )}
+
+      {unsyncedLocalLeads.length > 0 && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-amber-900">
+            <strong>{unsyncedLocalLeads.length} leads</strong> sirf is browser cache me hain (PostgreSQL Database me save nahi hue). Dusre browser/device par bhi dikhne ke liye Database me save karein:
+          </div>
+          <Button
+            size="sm"
+            disabled={isSyncingLocalToDb}
+            onClick={handleSyncLocalToBackend}
+            className="bg-amber-600 hover:bg-amber-700 text-white flex-shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isSyncingLocalToDb ? "animate-spin" : ""}`} />
+            {isSyncingLocalToDb ? "Saving..." : `Save ${unsyncedLocalLeads.length} to Database`}
+          </Button>
+        </div>
+      )}
+
       {/* KPI Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
@@ -1966,7 +2171,13 @@ export default function AdminWhatsAppLeads() {
             <p className="text-xs uppercase font-semibold text-slate-400">
               Total WhatsApp Leads
             </p>
-            <p className="text-2xl font-bold text-slate-900">{metrics.total}</p>
+            <p className="text-2xl font-bold text-slate-900">
+              {isInquiriesLoading && metrics.total === 0 ? "..." : metrics.total}
+            </p>
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              DB: {rawInquiriesList.length}
+              {unsyncedLocalLeads.length > 0 ? ` • Local: ${unsyncedLocalLeads.length}` : ""}
+            </p>
           </div>
         </div>
 
