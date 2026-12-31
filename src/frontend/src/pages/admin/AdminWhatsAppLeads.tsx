@@ -422,7 +422,7 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
 
     const leads = [];
     const seen = new Set();
-    const phoneRegex = /\\+?[0-9][0-9\\s\\-().]{7,20}[0-9]/;
+    const phoneRegex = /\\+?[0-9][0-9\\s\\-().]{6,24}[0-9]/g;
     let isStopped = false;
 
     function scanVisible() {
@@ -430,16 +430,23 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
         '#pane-side div[role="listitem"], #pane-side div[role="row"], #pane-side div[data-testid="cell-frame-container"], #pane-side div[tabindex="-1"], div[role="listitem"]'
       );
       items.forEach(el => {
-        const text = (el.innerText || '').trim();
-        const match = text.match(phoneRegex);
-        if (match) {
-          const raw = match[0].trim();
+        const cleanText = (el.innerText || '').replace(/[\\u200e\\u200f\\u202a-\\u202e\\u00a0]/g, ' ').trim();
+        if (!cleanText) return;
+        const matches = cleanText.match(phoneRegex);
+        if (!matches) return;
+
+        for (let i = 0; i < matches.length; i++) {
+          const raw = matches[i].trim();
+          if (/^\\d{4}[-.]\\d{2}[-.]\\d{2}$/.test(raw) || /^\\d{2}[-.]\\d{2}[-.]\\d{4}$/.test(raw)) continue;
           const d = raw.replace(/\\D/g, '');
+          const hasPlus = raw.startsWith('+');
+          if ((hasPlus ? d.length < 8 : d.length < 10) || d.length > 15) continue;
+
           const last10 = d.length >= 10 ? d.slice(-10) : d;
-          if (d.length >= 8 && d.length <= 16 && !seen.has(last10)) {
+          if (!seen.has(last10)) {
             seen.add(last10);
-            const lines = text.split('\\n').map(l => l.trim()).filter(Boolean);
-            const isG = /gemora\\s*global/i.test(text);
+            const lines = cleanText.split('\\n').map(l => l.trim()).filter(Boolean);
+            const isG = /gemora\\s*global/i.test(cleanText);
             const first = lines[0] || '';
             const isNum = /^\\+?[0-9]/.test(first);
             leads.push({
@@ -449,32 +456,39 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
               source: isG ? 'WhatsApp (Gemora Global Text)' : 'WhatsApp Unsaved Lead'
             });
           }
+          break;
         }
       });
     }
 
     function findScrollPane() {
+      const candidates = [];
       const ps = document.getElementById('pane-side');
       if (ps) {
-        if (ps.scrollHeight > ps.clientHeight + 20) return ps;
-        const kids = ps.querySelectorAll('div');
-        for (let i = 0; i < kids.length; i++) {
-          const st = getComputedStyle(kids[i]);
-          if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && kids[i].scrollHeight > kids[i].clientHeight + 20) {
-            return kids[i];
-          }
-        }
-        return ps;
+        candidates.push(ps);
+        ps.querySelectorAll('div').forEach(div => {
+          if (div.scrollHeight > div.clientHeight + 20) candidates.push(div);
+        });
+        if (ps.parentElement) candidates.push(ps.parentElement);
       }
-      return document.body;
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (!el || el.scrollHeight <= el.clientHeight + 20) continue;
+        const prev = el.scrollTop;
+        el.scrollTop = prev === 0 ? 40 : prev - 40;
+        const moved = el.scrollTop !== prev;
+        el.scrollTop = prev;
+        if (moved) return el;
+      }
+      return ps || document.body;
     }
 
     const pane = findScrollPane();
     pane.scrollTop = 0;
-    await new Promise(r => setTimeout(r, 300));
+    await new Promise(r => setTimeout(r, 450));
     scanVisible();
 
-    b.innerHTML = '<b style="color:#D4AF37;">⚡ Gemora Deep Chat Scanner</b><br/>Found <b style="color:#34D399;font-size:16px;" id="gm-lead-count">' + leads.length + '</b> unsaved leads.<br/><span style="color:#93c5fd;font-size:11px;" id="gm-status">Auto-scrolling until the end of your chat list...</span><br/><button id="gm-stop-btn" style="margin-top:10px;padding:6px 14px;background:#D4AF37;color:#1A237E;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">⏹️ Finish &amp; Sync (' + leads.length + ' Leads)</button>';
+    b.innerHTML = '<b style="color:#D4AF37;">⚡ Gemora Deep Chat Scanner</b><br/>Found <b style="color:#34D399;font-size:16px;" id="gm-lead-count">' + leads.length + '</b> unsaved leads.<br/><span style="color:#93c5fd;font-size:11px;" id="gm-status">Auto-scrolling slowly so no chat is skipped...</span><br/><button id="gm-stop-btn" style="margin-top:10px;padding:6px 14px;background:#D4AF37;color:#1A237E;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">⏹️ Finish &amp; Sync (' + leads.length + ' Leads)</button>';
 
     const stopBtn = document.getElementById('gm-stop-btn');
     if (stopBtn) {
@@ -488,28 +502,28 @@ const WHATSAPP_SYNC_CONSOLE_SCRIPT = `(async function(){
 
     while (!isStopped && round < 10000) {
       round++;
-      const step = Math.max(400, Math.floor((pane.clientHeight || 650) * 0.72));
+      const step = Math.max(260, Math.floor((pane.clientHeight || 600) * 0.45));
       pane.scrollTop += step;
-      await new Promise(r => setTimeout(r, 350));
+      await new Promise(r => setTimeout(r, 420));
       scanVisible();
 
       const countEl = document.getElementById('gm-lead-count');
       if (countEl) countEl.innerText = leads.length;
       const statusEl = document.getElementById('gm-status');
-      if (statusEl) statusEl.innerText = 'Scanning full list (step ' + round + ')... Click below anytime to finish early.';
+      if (statusEl) statusEl.innerText = 'Scanning full list (step ' + round + ')... Click below anytime to finish.';
       const btn = document.getElementById('gm-stop-btn');
       if (btn) btn.innerText = '⏹️ Finish & Sync (' + leads.length + ' Leads)';
 
       if (pane.scrollTop === lastScroll && pane.scrollHeight === lastHeight) {
         stuckCount++;
-        if (stuckCount === 2 || stuckCount === 4 || stuckCount === 6) {
-          pane.scrollTop = Math.max(0, pane.scrollTop - 150);
-          await new Promise(r => setTimeout(r, 250));
+        if (stuckCount % 2 === 0 && stuckCount < 12) {
+          pane.scrollTop = Math.max(0, pane.scrollTop - 160);
+          await new Promise(r => setTimeout(r, 300));
           pane.scrollTop = pane.scrollHeight;
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 700));
           scanVisible();
         }
-        if (stuckCount >= 8) break;
+        if (stuckCount >= 12) break;
       } else {
         stuckCount = 0;
       }
