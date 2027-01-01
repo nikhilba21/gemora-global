@@ -39,10 +39,10 @@ export async function apiFetch<T = unknown>(
 
 export const api = {
   // Auth
-  login: (u: string, p: string) => apiFetch<{ success: boolean; token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }), timeoutMs: 25000 }),
-  verify: () => apiFetch('/api/auth/verify'),
+  login: (u: string, p: string) => apiFetch<{ success: boolean; token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }), timeoutMs: 70000 }),
+  verify: () => apiFetch('/api/auth/verify', { timeoutMs: 45000 }),
   changeCredentials: (cu: string, cp: string, nu: string, np: string) =>
-    apiFetch('/api/auth/change-credentials', { method: 'POST', body: JSON.stringify({ currentUsername: cu, currentPassword: cp, newUsername: nu, newPassword: np }) }),
+    apiFetch('/api/auth/change-credentials', { method: 'POST', body: JSON.stringify({ currentUsername: cu, currentPassword: cp, newUsername: nu, newPassword: np }), timeoutMs: 45000 }),
 
   // Categories
   getCategories: () => apiFetch<Category[]>('/api/categories'),

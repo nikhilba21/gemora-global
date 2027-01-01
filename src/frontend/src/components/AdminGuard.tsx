@@ -27,33 +27,42 @@ export default function AdminGuard({ children }: { children: ReactNode }) {
       return;
     }
 
-    // 3. Verify the token with the backend
+    // 3. Verify the token with the backend (allow generous time for Render cold-start)
+    const ctrl = new AbortController();
+    const timeoutId = setTimeout(() => ctrl.abort(), 55000);
     fetch(`${API_BASE}/api/auth/verify`, {
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      signal: ctrl.signal,
     })
       .then((res) => {
         if (res.ok) {
-          // Token is valid — restore session
           sessionStorage.setItem("adminSession", "true");
           sessionStorage.setItem("adminToken", token);
           setIsAdmin(true);
-        } else {
-          // Token expired or invalid — clean up
+        } else if (res.status === 401 || res.status === 403) {
           localStorage.removeItem("admin_token");
           setIsAdmin(false);
+        } else {
+          // Transient 5xx while backend boots — keep token and let page retry
+          sessionStorage.setItem("adminSession", "true");
+          sessionStorage.setItem("adminToken", token);
+          setIsAdmin(true);
         }
       })
       .catch(() => {
-        // Network error — still allow if token exists (offline tolerance)
         setIsAdmin(false);
       })
-      .finally(() => setChecked(true));
+      .finally(() => {
+        clearTimeout(timeoutId);
+        setChecked(true);
+      });
   }, []);
 
   if (!checked) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background">
         <Skeleton className="h-12 w-48" />
+        <p className="text-xs text-muted-foreground">Verifying admin session (server wake-up may take a few seconds)...</p>
       </div>
     );
   }
